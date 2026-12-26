@@ -3,6 +3,10 @@ package it.paolo.ruotadellafortunatv
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.os.CountDownTimer
+import android.view.WindowManager
+import android.widget.TextView
+import android.view.Gravity
 import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -65,6 +69,7 @@ class MainActivity : Activity() {
 }
 
 private const val VOWEL = 250
+private const val JOLLY = -1
 
 private class GameView(context: Context) : View(context) {
     private val store = Store(context)
@@ -88,14 +93,22 @@ private class GameView(context: Context) : View(context) {
     private var tone: ToneGenerator? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val wedges = arrayOf(
-        "100", "500", "200", "BANCAROTTA", "2000", "700", "150", "JOLLY", "400", "PASSA", "250", "600",
-        "100", "800", "200", "PASSA", "300", "1000", "150", "500", "400", "BANCAROTTA", "350", "900"
+        "200", "300", "150", "2500", "200", "PASSA", "350", "100", "JOLLY", "500", "250", "400", "BANCAROTTA",
+        "2000", "200", "350", "100", "2500", "PASSA", "300", "150", "400", "250", "500", "BANCAROTTA"
     )
-    private val palette = intArrayOf(
-        Color.rgb(225,45,75), Color.rgb(245,140,30), Color.rgb(240,190,20),
-        Color.rgb(35,165,90), Color.rgb(20,150,200), Color.rgb(125,70,200)
+    private val red = Color.rgb(232,30,80)
+    private val pink = Color.rgb(240,90,170)
+    private val blue = Color.rgb(0,150,230)
+    private val yellow = Color.rgb(250,205,30)
+    private val green = Color.rgb(140,190,50)
+    private val white = Color.rgb(232,232,245)
+    private val navy = Color.rgb(20,25,65)
+    private val black = Color.rgb(12,12,18)
+    private val wedgeColors = intArrayOf(
+        red, Color.rgb(140,75,200), pink, navy, red, white, blue, green, Color.rgb(0,185,160), yellow, pink, blue, black,
+        Color.rgb(225,125,35), yellow, pink, red, navy, white, pink, red, green, yellow, blue, black
     )
-    private val step = 360f / 24
+    private val step = 360f / wedges.size
     private var selected = 0
     private var rotation = 0f
     private var spinning = false
@@ -234,20 +247,15 @@ private class GameView(context: Context) : View(context) {
         for (i in wedges.indices) {
             val start = -90f + i * step
             val v = wedges[i]
-            val color = when (v) {
-                "BANCAROTTA" -> Color.rgb(20,20,26)
-                "PASSA" -> Color.rgb(225,230,240)
-                "JOLLY" -> Color.rgb(230,60,170)
-                else -> palette[i % palette.size]
-            }
-            p.shader = RadialGradient(cx, cy, r, intArrayOf(darken(color), color), floatArrayOf(0.15f, 0.85f), Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(cx, cy, r, intArrayOf(Color.WHITE, wedgeColors[i]), floatArrayOf(0.22f, 0.6f), Shader.TileMode.CLAMP)
             c.drawArc(box, start, step, true, p); p.shader = null
             p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; p.color = Color.argb(200,255,245,200)
             c.drawArc(box, start, step, true, p); p.style = Paint.Style.FILL
             // scritta lungo il raggio
             c.save(); c.rotate(start + step / 2, cx, cy)
-            txt(c, v, cx + r * 0.65f, cy + 9f, if (v.length > 5) 23f else if (v.length > 4) 27f else 32f,
-                if (v == "PASSA") Color.rgb(20,30,60) else Color.WHITE)
+            val label = when (v) { "2500" -> "2.500€"; "PASSA", "JOLLY", "BANCAROTTA" -> v; else -> "$v€" }
+            val ink = when (v) { "BANCAROTTA", "JOLLY" -> Color.WHITE; "2500" -> Color.rgb(255,205,60); else -> black }
+            txt(c, label, cx + r * 0.65f, cy + 9f, if (v == "BANCAROTTA") 22f else 28f, ink)
             c.restore()
         }
         // pioli
@@ -304,6 +312,14 @@ private class GameView(context: Context) : View(context) {
 
     private fun drawFooter(c: Canvas) {
         txt(c, message, 1590f, 775f, 24f)
+        val warning = notice()
+        if (warning.isNotEmpty()) {
+            val on = System.currentTimeMillis() / 500 % 2 == 0L
+            p.color = if (on) Color.rgb(255,215,0) else Color.rgb(225,40,60)
+            c.drawRoundRect(390f, 773f, 910f, 825f, 14f, 14f, p)
+            txt(c, "⚠  $warning", 650f, 811f, 36f, if (on) black else Color.WHITE)
+            postInvalidateDelayed(500)
+        }
         actions.forEachIndexed { i, label ->
             val on = i == action
             val y = 800f + i * 80f
@@ -337,13 +353,26 @@ private class GameView(context: Context) : View(context) {
         if (spinning) return
         when {
             solved() -> nextPhrase()
-            pending > 0 -> revealLetterDialog(false)
-            action == 0 -> spin()
-            action == 1 -> if (money[selected] >= VOWEL) revealLetterDialog(true)
+            pending != 0 -> revealLetterDialog(false)
+            action == 0 -> if (finished(false)) message = "CONSONANTI FINITE" else spin()
+            action == 1 -> if (finished(true)) message = "VOCALI FINITE"
+                else if (money[selected] >= VOWEL) revealLetterDialog(true)
                 else message = "SERVONO € $VOWEL PER UNA VOCALE"
             else -> askSolution()
         }
         invalidate()
+    }
+
+    /** true se sul tabellone non restano vocali (o consonanti) da scoprire */
+    private fun finished(vowels: Boolean) = phrase.none {
+        it.isLetter() && (base(it) in "AEIOU") == vowels && base(it) !in revealed
+    }
+
+    private fun notice(): String = when {
+        phrase.isEmpty() || solved() -> ""
+        finished(true) -> "VOCALI FINITE"
+        finished(false) -> "CONSONANTI FINITE"
+        else -> ""
     }
 
     private fun askSolution() {
@@ -383,22 +412,26 @@ private class GameView(context: Context) : View(context) {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     rotation%=360f
                     val normalized=(360f-rotation)%360f
-                    val index=(normalized/step).toInt().coerceIn(0,23)
+                    val index=(normalized/step).toInt().coerceIn(0, wedges.size - 1)
                     flap=0f
                     val value=wedges[index]
                     lastResult="${players[selected]}  •  $value"
                     spinning=false
                     when (value) {
-                        "PASSA" -> loseTurn(value)
+                        "PASSA" -> loseTurn(value, true)
                         "BANCAROTTA" -> {
-                            if (!jolly[selected]) money[selected] = 0
+                            money[selected] = 0
                             loseTurn(value)
                         }
-                        "JOLLY" -> { jolly[selected] = true; message = "HAI VINTO IL JOLLY: GIRA ANCORA" }
+                        "JOLLY" -> {
+                            pending = JOLLY
+                            message = "JOLLY: INDOVINA UNA LETTERA"
+                            postDelayed({ if (pending != 0 && isShown && hasWindowFocus()) revealLetterDialog(false) }, 700)
+                        }
                         else -> {
                             pending = value.toInt()
                             message = "€ $pending A LETTERA"
-                            postDelayed({ if (pending > 0 && isShown && hasWindowFocus()) revealLetterDialog(false) }, 700)
+                            postDelayed({ if (pending != 0 && isShown && hasWindowFocus()) revealLetterDialog(false) }, 700)
                         }
                     }
                     spinning=false; invalidate()
@@ -414,8 +447,8 @@ private class GameView(context: Context) : View(context) {
         message = "${players[selected]} VINCE € ${money[selected]}! OK: AVANTI"
     }
 
-    private fun loseTurn(reason: String) {
-        if (jolly[selected]) {
+    private fun loseTurn(reason: String, jollyValid: Boolean = false) {
+        if (jollyValid && jolly[selected]) {
             jolly[selected] = false
             message = "$reason: IL JOLLY TI SALVA"
         } else {
@@ -428,21 +461,34 @@ private class GameView(context: Context) : View(context) {
 
     private fun revealLetterDialog(vowel: Boolean) {
         if (spinning || letterDialog?.isShowing == true) return
-        val grid = LinearLayout(context).apply {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 12, 24, 12)
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+            setBackgroundColor(Color.rgb(8, 32, 110))
         }
-        val dialog = AlertDialog.Builder(context).setTitle(if (vowel) "SCEGLI UNA VOCALE" else "SCEGLI UNA CONSONANTE  (€ $pending)")
-            .setView(grid).setNegativeButton("ANNULLA", null).create()
+        val header = TextView(context).apply {
+            textSize = 18f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        panel.addView(header)
+        val what = if (vowel) "VOCALE (€ $VOWEL)" else if (pending == JOLLY) "CONSONANTE PER IL JOLLY" else "CONSONANTE (€ $pending)"
+        val warning = notice().let { if (it.isEmpty()) "" else "     ⚠ $it" }
+        val dialog = AlertDialog.Builder(context).setView(panel).create()
+        // le vocali si possono annullare con Indietro, le consonanti no
+        dialog.setCancelable(vowel)
         var first: Button? = null
-        val vowels = "AEIOU"
-        ('A'..'Z').filter { (it in vowels) == vowel }.chunked(7).forEach { letters ->
+        val letters = ('A'..'Z').filter { (it in "AEIOU") == vowel }
+        val columns = if (vowel) 5 else 11
+        letters.chunked(columns).forEach { group ->
             val row = LinearLayout(context)
-            letters.forEach { letter ->
+            group.forEach { letter ->
                 val button = Button(context).apply {
                     text = letter.toString()
-                    textSize = 22f
+                    textSize = 20f
                     typeface = Typeface.DEFAULT_BOLD
+                    minHeight = 0; minimumHeight = 0; setPadding(0, 0, 0, 0)
                     background = letterBackground()
                     setTextColor(ColorStateList(
                         arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
@@ -451,14 +497,39 @@ private class GameView(context: Context) : View(context) {
                     setOnClickListener { dialog.dismiss(); choose(letter, vowel) }
                 }
                 if (first == null) first = button
-                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(5, 5, 5, 5) })
+                row.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
-            repeat(7 - letters.size) { row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f)) }
-            grid.addView(row)
+            repeat(columns - group.size) { row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }) }
+            panel.addView(row)
         }
+        val timer = object : CountDownTimer(15000L, 200L) {
+            var last = 0L
+            override fun onTick(left: Long) {
+                val seconds = (left + 999) / 1000
+                if (seconds == last) return
+                last = seconds
+                header.text = "$what     ⏱ $seconds$warning"
+                header.setTextColor(if (seconds <= 5) Color.rgb(255,90,90) else Color.YELLOW)
+                if (seconds <= 5 && store.sound) tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
+            }
+            override fun onFinish() {
+                dialog.dismiss()
+                pending = 0
+                loseTurn("TEMPO SCADUTO")
+                invalidate()
+            }
+        }
+        dialog.setOnDismissListener { timer.cancel() }
         letterDialog = dialog
         dialog.show()
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.rgb(8, 32, 110)))
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setGravity(Gravity.BOTTOM)
+            setLayout(-1, -2)
+            decorView.setPadding(0, 0, 0, 0)
+        }
+        timer.start()
         first?.requestFocus()
     }
 
@@ -474,18 +545,20 @@ private class GameView(context: Context) : View(context) {
         action = 0
         if (vowel) money[selected] -= VOWEL
         val repeated = !used.add(letter)
+        val forJolly = !vowel && pending == JOLLY
         val count = phrase.count { base(it) == letter }
         lastResult = "LETTERA: $letter"
         if (!repeated && count > 0) {
             revealed.add(letter)
             lit = setOf(letter)
             litUntil = System.currentTimeMillis() + 3000
-            val win = if (vowel) 0 else count * pending
+            if (forJolly) jolly[selected] = true
+            val win = if (vowel || forJolly) 0 else count * pending
             money[selected] += win
-            message = if (vowel) "$count × $letter  (vocale € $VOWEL)" else "$count × $letter  =  € $win"
+            message = if (forJolly) "HAI VINTO IL JOLLY!" else if (vowel) "$count × $letter  (vocale € $VOWEL)" else "$count × $letter  =  € $win"
             if (solved()) win()
             postDelayed({ invalidate() }, 3100)
-        } else loseTurn(if (repeated) "$letter GIÀ DETTA" else "LA $letter NON C'È")
+        } else loseTurn(if (repeated) "$letter GIÀ DETTA" else "LA $letter NON C'È", true)
         pending = 0
         invalidate()
     }
@@ -496,7 +569,7 @@ private class GameView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        animator?.cancel(); tone?.release(); tone = null
+        animator?.cancel(); letterDialog?.dismiss(); tone?.release(); tone = null
         super.onDetachedFromWindow()
     }
 }
