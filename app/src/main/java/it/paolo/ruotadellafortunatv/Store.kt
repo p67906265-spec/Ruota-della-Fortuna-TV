@@ -19,27 +19,52 @@ class Store(context: Context) {
     var sound: Boolean
         get() = prefs.getBoolean("sound", true)
         set(v) = prefs.edit().putBoolean("sound", v).apply()
-    var phrases: List<String>
-        get() = prefs.getString("phrases", null)?.split("\n")?.filter { it.isNotBlank() }
-            ?.takeIf { it.isNotEmpty() } ?: listOf("LA RUOTA DELLA FORTUNA")
-        set(v) = prefs.edit().putString("phrases", v.joinToString("\n")).apply()
+    var phrases: List<Phrase>
+        get() {
+            val saved = prefs.getString("phrases2", null)
+            val list = if (saved != null) saved.split('\u001E').filter { it.isNotEmpty() }.map {
+                Phrase(it.substringBefore('\u001F'), it.substringAfter('\u001F'))
+            } else prefs.getString("phrases", null)?.split("\n")?.filter { it.isNotBlank() }
+                ?.map { Phrase("FRASE MISTERIOSA", it) }.orEmpty()
+            return list.ifEmpty { listOf(Phrase("GIOCHI TV", "LA RUOTA\nDELLA FORTUNA")) }
+        }
+        set(v) = prefs.edit()
+            .putString("phrases2", v.joinToString("\u001E") { it.topic + "\u001F" + it.text }).apply()
 }
+
+data class Phrase(val topic: String, val text: String)
 
 /** Lettera senza accento: È -> E */
 fun base(c: Char): Char = Normalizer.normalize(c.toString(), Normalizer.Form.NFD)[0]
 
-/** Divide la frase nelle righe del tabellone */
-fun wrap(value: String, max: Int = 19): List<String> {
-    val out = mutableListOf<String>()
-    var line = ""
-    for (word in value.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
-        if (line.isNotEmpty() && line.length + 1 + word.length > max) {
-            out.add(line)
-            line = word
-        } else line = if (line.isEmpty()) word else "$line $word"
+/** Caselle per riga: 1-12, 13-26, 27-40, 41-52 */
+val ROWS = intArrayOf(12, 14, 14, 12)
+
+/** Dispone la frase sul tabellone, centrata. null se non ci sta. */
+fun layout(value: String): List<String>? {
+    for (start in intArrayOf(1, 0)) {
+        val board = MutableList(4) { "" }
+        var row = start
+        var ok = true
+        for (part in value.lines()) {
+            var line = ""
+            for (word in part.split(' ').filter { it.isNotEmpty() }) {
+                val joined = if (line.isEmpty()) word else "$line $word"
+                if (row < 4 && joined.length <= ROWS[row]) line = joined
+                else {
+                    if (line.isNotEmpty()) { board[row] = line; row++ }
+                    if (row >= 4 || word.length > ROWS[row]) { ok = false; break }
+                    line = word
+                }
+            }
+            if (!ok) break
+            if (line.isNotEmpty()) { board[row] = line; row++ }
+        }
+        if (ok) return board.mapIndexed { i, text ->
+            (" ".repeat((ROWS[i] - text.length) / 2) + text).padEnd(ROWS[i])
+        }
     }
-    if (line.isNotEmpty()) out.add(line)
-    return out
+    return null
 }
 
-fun fits(value: String) = wrap(value).let { rows -> rows.size <= 4 && rows.all { it.length <= 19 } }
+fun fits(value: String) = layout(value) != null

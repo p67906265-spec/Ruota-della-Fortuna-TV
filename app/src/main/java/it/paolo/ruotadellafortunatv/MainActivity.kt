@@ -3,6 +3,8 @@ package it.paolo.ruotadellafortunatv
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -42,12 +44,13 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { game.nextPhrase(); return true }
             KeyEvent.KEYCODE_BACK -> {
                 AlertDialog.Builder(this).setTitle("Cosa vuoi fare?")
-                    .setItems(arrayOf("Continua", "Prossima frase", "Scopri tutta la frase", "Impostazioni", "Esci")) { _, i ->
+                    .setItems(arrayOf("Continua", "Prossima frase", "Scopri tutta la frase", "Impostazioni", "Esci", "Azzera punteggi")) { _, i ->
                         when (i) {
                             1 -> game.nextPhrase()
                             2 -> game.revealAll()
                             3 -> openSettings()
                             4 -> finish()
+                            5 -> game.resetScores()
                         }
                     }.show()
                 return true
@@ -60,7 +63,14 @@ class MainActivity : Activity() {
 private class GameView(context: Context) : View(context) {
     private val store = Store(context)
     private var players = listOf("GIOCATORE 1")
-    private var phraseList = listOf<String>()
+    private var phraseList = listOf<Phrase>()
+    private var topic = ""
+    private val money = IntArray(3)
+    private val jolly = BooleanArray(3)
+    private var pending = 0
+    private val used = mutableSetOf<Char>()
+    private var lit = setOf<Char>()
+    private var litUntil = 0L
     private var phraseIndex = 0
     private var phrase = ""
     private val revealed = mutableSetOf<Char>()
@@ -96,14 +106,23 @@ private class GameView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun resetScores() {
+        money.fill(0); jolly.fill(false); invalidate()
+    }
+
+    private fun solved() = phrase.all { !it.isLetter() || base(it) in revealed }
+
     fun revealAll() {
+        pending = 0
         phrase.forEach { revealed.add(base(it)) }
         invalidate()
     }
 
     private fun startPhrase() {
-        phrase = phraseList[phraseIndex % phraseList.size]
-        revealed.clear()
+        val current = phraseList[phraseIndex % phraseList.size]
+        topic = current.topic
+        phrase = current.text
+        revealed.clear(); used.clear(); lit = emptySet(); pending = 0
                 lastResult = ""
         message = "NUOVA FRASE  •  ${phraseIndex + 1}/${phraseList.size}"
     }
@@ -154,41 +173,42 @@ private class GameView(context: Context) : View(context) {
         p.color = Color.rgb(7,28,69); c.drawRoundRect(board,28f,28f,p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = Color.rgb(255,199,54)
         c.drawRoundRect(board,28f,28f,p); p.style = Paint.Style.FILL
-        txt(c,"TABELLONE",650f,205f,31f,Color.rgb(255,216,105))
-        val lines = wrap(phrase).take(4)
-        val cellW = 56f; val cellH = 92f; val gap = 7f
-        val rowY = floatArrayOf(250f, 365f, 480f, 595f)
+        txt(c,topic,650f,210f,38f,Color.rgb(255,216,105))
+        val lines = layout(phrase)
+        val cellW = 76f; val cellH = 112f; val pitch = 84f
+        val left = 650f - (14 * pitch - 8f) / 2
         for (row in 0 until 4) {
-            val line = lines.getOrNull(row).orEmpty()
-            val total = line.length * (cellW + gap) - gap
-            var x = 650f - total/2f
-            for (ch in line) {
+            val y = 238f + row * 124f
+            val shift = (14 - ROWS[row]) / 2
+            for (col in 0 until ROWS[row]) {
+                val ch = lines?.get(row)?.get(col) ?: ' '
+                val x = left + (col + shift) * pitch
+                val rect = RectF(x, y, x + cellW, y + cellH)
                 if (ch == ' ') {
-                    x += cellW * 0.48f
-                    continue
-                }
-                val isLetter = ch.isLetter()
-                val shown = !isLetter || revealed.contains(base(ch))
-                val rect = RectF(x,rowY[row],x+cellW,rowY[row]+cellH)
-                if (!isLetter) {
-                    p.color = Color.rgb(9,20,43)
-                    c.drawRoundRect(rect,8f,8f,p)
-                } else if (shown) {
-                    p.shader = LinearGradient(x,rowY[row],x+cellW,rowY[row]+cellH,Color.rgb(255,246,199),Color.rgb(255,205,79),Shader.TileMode.CLAMP)
-                    c.drawRoundRect(rect,8f,8f,p); p.shader = null
-                    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = Color.WHITE
-                    c.drawRoundRect(rect,8f,8f,p); p.style = Paint.Style.FILL
-                    txt(c,ch.toString(),x+cellW/2,rowY[row]+64f,52f,Color.rgb(8,29,69))
+                    p.color = Color.rgb(12, 92, 100)
+                    c.drawRoundRect(rect, 8f, 8f, p)
+                } else if (!ch.isLetter() || base(ch) in revealed) {
+                    val glow = base(ch) in lit && System.currentTimeMillis() < litUntil
+                    if (glow) {
+                        val on = System.currentTimeMillis() / 250 % 2 == 0L
+                        p.color = Color.argb(if (on) 190 else 70, 90, 220, 255)
+                        c.drawRoundRect(x - 8f, y - 8f, x + cellW + 8f, y + cellH + 8f, 14f, 14f, p)
+                        p.color = Color.BLACK
+                        postInvalidateDelayed(120)
+                    }
+                    p.shader = LinearGradient(x, y, x + cellW, y + cellH, Color.WHITE,
+                        if (glow) Color.rgb(120, 230, 255) else Color.rgb(255, 225, 140), Shader.TileMode.CLAMP)
+                    c.drawRoundRect(rect, 8f, 8f, p); p.shader = null
+                    txt(c, ch.toString(), x + cellW / 2, y + 80f, 68f, Color.rgb(8, 29, 69))
                 } else {
-                    p.color = Color.rgb(14,35,72)
-                    c.drawRoundRect(rect,8f,8f,p)
-                    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = Color.rgb(38,78,130)
-                    c.drawRoundRect(rect,8f,8f,p); p.style = Paint.Style.FILL
+                    // casella con lettera coperta: bianca
+                    p.color = Color.rgb(235, 240, 248)
+                    c.drawRoundRect(rect, 8f, 8f, p)
                 }
-                x += cellW + gap
             }
         }
-        txt(c,"FRASE ${phraseIndex+1} DI ${phraseList.size}",650f,748f,20f,Color.rgb(145,181,228),false)
+        if (lines == null) txt(c, "FRASE TROPPO LUNGA: MODIFICALA", 650f, 480f, 40f, Color.rgb(255, 216, 105))
+        txt(c,"FRASE ${phraseIndex+1} DI ${phraseList.size}",650f,765f,20f,Color.rgb(145,181,228),false)
     }
 
     private fun drawWheel(c: Canvas) {
@@ -266,7 +286,9 @@ private class GameView(context: Context) : View(context) {
                 p.color=Color.rgb(255,237,169); p.style=Paint.Style.STROKE; p.strokeWidth=3f
                 c.drawRoundRect(x,y,x+w,y+104f,18f,18f,p); p.style=Paint.Style.FILL
             }
-            txt(c,players[i],x+w/2,y+65f,30f,if(i==selected) Color.rgb(8,25,55) else Color.WHITE)
+            val ink = if(i==selected) Color.rgb(8,25,55) else Color.WHITE
+            txt(c,players[i] + if (jolly[i]) "  ★" else "",x+w/2,y+40f,28f,ink)
+            txt(c,"€ ${money[i]}",x+w/2,y+88f,40f,ink)
         }
     }
 
@@ -280,12 +302,15 @@ private class GameView(context: Context) : View(context) {
     fun changePlayer(direction: Int) {
         if(spinning) return
         selected=(selected+direction+players.size)%players.size
+        pending=0
         message="TURNO DI ${players[selected]}"
         invalidate()
     }
 
     fun spin() {
         if(spinning) return
+        if (solved()) { nextPhrase(); return }
+        if (pending > 0) { revealLetterDialog(); return }
         spinning=true; message="LA RUOTA STA GIRANDO..."
         val start=rotation
         val extra=360f*(5+(1..4).random())+(0..359).random()
@@ -310,7 +335,16 @@ private class GameView(context: Context) : View(context) {
                     flap=0f
                     val value=wedges[index]
                     lastResult="${players[selected]}  •  $value"
-                    message=if(value=="PERDI" || value=="PASSA") "TURNO PERSO" else "RISULTATO DELLA RUOTA"
+                    spinning=false
+                    when (value) {
+                        "PERDI", "PASSA" -> loseTurn(value)
+                        "JOLLY" -> { jolly[selected] = true; message = "HAI VINTO IL JOLLY: GIRA ANCORA" }
+                        else -> {
+                            pending = value.toInt()
+                            message = "€ $pending A LETTERA"
+                            postDelayed({ if (pending > 0 && isShown && hasWindowFocus()) revealLetterDialog() }, 700)
+                        }
+                    }
                     spinning=false; invalidate()
                 }
             })
@@ -318,21 +352,64 @@ private class GameView(context: Context) : View(context) {
         }
     }
 
-    fun revealLetterDialog() {
-        if(spinning) return
-        val letters=("ABCDEFGHIJKLMNOPQRSTUVWXYZ").toCharArray()
-        val builder=AlertDialog.Builder(context).setTitle("SCEGLI UNA LETTERA")
-        builder.setItems(letters.map { it.toString() }.toTypedArray()) { _, which ->
-            val letter=letters[which]
-            val count=phrase.count { base(it)==letter }
-            if(count>0) {
-                revealed.add(letter)
-                message="BRAVO! $count LETTERE $letter"
-            } else message="LA LETTERA $letter NON C'È"
-            lastResult="LETTERA: $letter"
-            invalidate()
+    private fun loseTurn(reason: String) {
+        if (jolly[selected]) {
+            jolly[selected] = false
+            message = "$reason: IL JOLLY TI SALVA"
+        } else {
+            selected = (selected + 1) % players.size
+            message = "$reason: TOCCA A ${players[selected]}"
         }
-        builder.setNegativeButton("ANNULLA",null).show()
+    }
+
+    private var letterDialog: AlertDialog? = null
+
+    fun revealLetterDialog() {
+        if (spinning || letterDialog?.isShowing == true) return
+        if (pending == 0) { message = "PRIMA GIRA LA RUOTA"; invalidate(); return }
+        val grid = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 12)
+        }
+        val dialog = AlertDialog.Builder(context).setTitle("SCEGLI UNA LETTERA  (€ $pending)")
+            .setView(grid).setNegativeButton("ANNULLA", null).create()
+        var first: Button? = null
+        ('A'..'Z').chunked(7).forEach { letters ->
+            val row = LinearLayout(context)
+            letters.forEach { letter ->
+                val button = Button(context).apply {
+                    text = letter.toString()
+                    textSize = 22f
+                    isEnabled = letter !in used
+                    isFocusable = isEnabled
+                    setOnClickListener { dialog.dismiss(); choose(letter) }
+                }
+                if (first == null && button.isEnabled) first = button
+                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            repeat(7 - letters.size) { row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f)) }
+            grid.addView(row)
+        }
+        letterDialog = dialog
+        dialog.show()
+        first?.requestFocus()
+    }
+
+    private fun choose(letter: Char) {
+        used.add(letter)
+        val count = phrase.count { base(it) == letter }
+        lastResult = "LETTERA: $letter"
+        if (count > 0) {
+            revealed.add(letter)
+            lit = setOf(letter)
+            litUntil = System.currentTimeMillis() + 3000
+            val win = count * pending
+            money[selected] += win
+            message = if (solved()) "FRASE COMPLETA! OK: AVANTI" else "$count × $letter  =  € $win"
+            postDelayed({ invalidate() }, 3100)
+        } else loseTurn("LA $letter NON C'È")
+        pending = 0
+        invalidate()
     }
 
     override fun onAttachedToWindow() {

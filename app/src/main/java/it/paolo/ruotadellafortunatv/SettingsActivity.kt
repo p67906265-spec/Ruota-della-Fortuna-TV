@@ -73,7 +73,7 @@ class SettingsActivity : Activity() {
             refresh()
         }
         for (i in 0 until store.players) row("Nome giocatore ${i + 1}:  ${store.name(i)}") {
-            input("Nome giocatore ${i + 1}", store.name(i), false) { store.setName(i, it); refresh() }
+            input("Nome giocatore ${i + 1}", store.name(i)) { store.setName(i, it); refresh() }
         }
         row("Durata giro:  ${store.spinSeconds} secondi") {
             store.spinSeconds = if (store.spinSeconds >= 8) 3 else store.spinSeconds + 1
@@ -82,15 +82,13 @@ class SettingsActivity : Activity() {
         row("Suoni:  ${if (store.sound) "SÌ" else "NO"}") { store.sound = !store.sound; refresh() }
 
         title("✎  FRASI (${store.phrases.size})")
-        row("➕  Aggiungi frasi (una per riga)") {
-            input("Nuove frasi", "", true) { addPhrases(store.phrases, it) }
-        }
+        row("➕  Aggiungi frase") { phraseDialog(null) }
         row(if (showPhrases) "Nascondi le frasi" else "Mostra le frasi (i giocatori non guardino!)") {
             showPhrases = !showPhrases
             refresh()
         }
         store.phrases.forEachIndexed { i, phrase ->
-            val label = if (showPhrases) phrase else "• • • • •"
+            val label = phrase.topic + "  —  " + if (showPhrases) phrase.text.replace("\n", " / ") else "• • • • •"
             row("${i + 1}.  $label") { editPhrase(i) }
         }
         title("")
@@ -105,38 +103,62 @@ class SettingsActivity : Activity() {
         build(focus)
     }
 
-    private fun addPhrases(current: List<String>, text: String, at: Int = current.size) {
-        val lines = text.lines().map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-        val good = lines.filter { fits(it) }
-        val list = current.toMutableList()
-        list.addAll(at, good)
-        store.phrases = list
-        if (good.size < lines.size) Toast.makeText(this,
-            "${lines.size - good.size} frasi troppo lunghe (max 4 righe da 19 caratteri)", Toast.LENGTH_LONG).show()
-        refresh()
-    }
-
     private fun editPhrase(i: Int) {
         AlertDialog.Builder(this).setTitle("Frase ${i + 1}")
             .setItems(arrayOf("Modifica", "Elimina")) { _, which ->
-                val rest = store.phrases.toMutableList()
-                val old = rest.removeAt(i)
-                if (which == 0) input("Modifica frase", old, false) {
-                    if (fits(it.trim()) && it.isNotBlank()) addPhrases(rest, it, i)
-                    else Toast.makeText(this, "Frase vuota o troppo lunga", Toast.LENGTH_LONG).show()
-                } else {
-                    store.phrases = rest
+                if (which == 0) phraseDialog(i) else {
+                    store.phrases = store.phrases.filterIndexed { n, _ -> n != i }
                     refresh()
                 }
             }.show()
     }
 
-    private fun input(title: String, value: String, multi: Boolean, done: (String) -> Unit) {
+    /** Due campi: argomento e frase (anche su più righe). index null = nuova */
+    private fun phraseDialog(index: Int?, draft: Phrase? = null) {
+        val old = draft ?: index?.let { store.phrases[it] } ?: Phrase("", "")
+        fun label(text: String) = TextView(this).apply { this.text = text; textSize = 16f }
+        val topic = EditText(this).apply {
+            setText(old.topic)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        val text = EditText(this).apply {
+            setText(old.text)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(label("Argomento"))
+            addView(topic)
+            addView(label("Frase (4 righe: 12, 14, 14, 12 caselle)"))
+            addView(text)
+        }
+        AlertDialog.Builder(this).setTitle(if (index == null) "Nuova frase" else "Modifica frase").setView(form)
+            .setNegativeButton("ANNULLA", null)
+            .setPositiveButton("SALVA") { _, _ ->
+                val phrase = Phrase(
+                    topic.text.toString().trim().uppercase().replace("\n", " ").ifEmpty { "FRASE MISTERIOSA" },
+                    text.text.toString().uppercase().lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                )
+                if (phrase.text.isEmpty() || !fits(phrase.text)) {
+                    Toast.makeText(this, "Frase vuota o troppo lunga", Toast.LENGTH_LONG).show()
+                    phraseDialog(index, phrase)
+                } else {
+                    val list = store.phrases.toMutableList()
+                    if (index == null) list.add(phrase) else list[index] = phrase
+                    store.phrases = list
+                    refresh()
+                }
+            }.show()
+        topic.requestFocus()
+    }
+
+    private fun input(title: String, value: String, done: (String) -> Unit) {
         val e = EditText(this).apply {
             setText(value)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
-                (if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
-            if (multi) minLines = 4
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
         AlertDialog.Builder(this).setTitle(title).setView(e)
             .setNegativeButton("ANNULLA", null)
