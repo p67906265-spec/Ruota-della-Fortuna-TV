@@ -44,13 +44,11 @@ class MainActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> { game.moveAction(-1); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { game.moveAction(1); return true }
+            KeyEvent.KEYCODE_DPAD_UP -> { game.moveAction(-1); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { game.moveAction(1); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { game.act(); return true }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> { openSettings(); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { game.changePlayer(1); return true }
             KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { game.changePhrase(); return true }
-            KeyEvent.KEYCODE_BACK -> {
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 AlertDialog.Builder(this).setTitle("Cosa vuoi fare?")
                     .setItems(arrayOf("Continua", "Cambia frase", "Scopri tutta la frase", "Impostazioni", "Menu principale", "Azzera punteggi")) { _, i ->
                         when (i) {
@@ -80,6 +78,8 @@ private class GameView(context: Context) : View(context) {
     private val total = IntArray(3)
     private val jolly = BooleanArray(3)
     private var pending = 0
+    private val typed = mutableSetOf<Int>() // caselle completate nella soluzione
+    private var cursor = -1
     private var action = 0
     private val actions = listOf("GIRA", "VOCALE  € $VOWEL", "DO LA SOLUZIONE")
     private val used = mutableSetOf<Char>()
@@ -139,6 +139,7 @@ private class GameView(context: Context) : View(context) {
 
     fun revealAll() {
         pending = 0
+        cursor = -1
         phrase.forEach { revealed.add(base(it)) }
         invalidate()
     }
@@ -147,7 +148,7 @@ private class GameView(context: Context) : View(context) {
         val current = phraseList[phraseIndex % phraseList.size]
         topic = current.topic
         phrase = current.text
-        money.fill(0); revealed.clear(); used.clear(); lit = emptySet(); pending = 0
+        money.fill(0); typed.clear(); cursor = -1; revealed.clear(); used.clear(); lit = emptySet(); pending = 0
                 lastResult = ""
         store.next = phraseIndex + 1
         selected = (manche - 1) % players.size
@@ -227,12 +228,13 @@ private class GameView(context: Context) : View(context) {
             val shift = (14 - ROWS[row]) / 2
             for (col in 0 until ROWS[row]) {
                 val ch = lines?.get(row)?.get(col) ?: ' '
+                val pos = row * 14 + col
                 val x = left + (col + shift) * pitch
                 val rect = RectF(x, y, x + cellW, y + cellH)
                 if (ch == ' ') {
                     p.color = Color.rgb(12, 92, 100)
                     c.drawRoundRect(rect, 8f, 8f, p)
-                } else if (!ch.isLetter() || base(ch) in revealed) {
+                } else if (!ch.isLetter() || base(ch) in revealed || pos in typed) {
                     val glow = base(ch) in lit && System.currentTimeMillis() < litUntil
                     if (glow) {
                         val on = System.currentTimeMillis() / 250 % 2 == 0L
@@ -246,8 +248,8 @@ private class GameView(context: Context) : View(context) {
                     c.drawRoundRect(rect, 8f, 8f, p); p.shader = null
                     txt(c, ch.toString(), x + cellW / 2, y + 80f, 68f, Color.rgb(8, 29, 69))
                 } else {
-                    // casella con lettera coperta: bianca
-                    p.color = Color.rgb(235, 240, 248)
+                    // casella coperta: bianca, gialla se è quella da completare
+                    p.color = if (pos == cursor) Color.rgb(255, 215, 0) else Color.rgb(235, 240, 248)
                     c.drawRoundRect(rect, 8f, 8f, p)
                 }
             }
@@ -355,15 +357,7 @@ private class GameView(context: Context) : View(context) {
             txt(c, label, 1590f, y + 47f, 34f, if (on) Color.YELLOW else Color.WHITE)
         }
         txt(c, lastResult, 650f, 1005f, 28f)
-        txt(c, "◀ ▶ SCEGLI   OK CONFERMA   GIÙ CAMBIA GIOCATORE   SU IMPOSTAZIONI", 650f, 1045f, 20f, Color.rgb(255,218,101), false)
-    }
-
-    fun changePlayer(direction: Int) {
-        if(spinning) return
-        selected=(selected+direction+players.size)%players.size
-        pending=0
-        message="TURNO DI ${players[selected]}"
-        invalidate()
+        txt(c, "▲ ▼ SCEGLI     OK CONFERMA     ◀ ▶ MENU", 650f, 1045f, 20f, Color.rgb(255,218,101), false)
     }
 
     fun moveAction(direction: Int) {
@@ -398,20 +392,38 @@ private class GameView(context: Context) : View(context) {
         else -> ""
     }
 
+    /** Prima casella ancora coperta, in ordine di lettura */
+    private fun nextHidden(): Pair<Int, Char>? {
+        val rows = layout(phrase) ?: return null
+        for (row in 0..3) rows[row].forEachIndexed { col, ch ->
+            val pos = row * 14 + col
+            if (ch.isLetter() && base(ch) !in revealed && pos !in typed) return pos to base(ch)
+        }
+        return null
+    }
+
     private fun askSolution() {
-        AlertDialog.Builder(context).setTitle("${players[selected]}: la soluzione è giusta?")
-            .setPositiveButton("GIUSTA") { _, _ ->
-                win()
-                revealAll()
-                action = 0
-            }
-            .setNegativeButton("SBAGLIATA") { _, _ ->
-                loseTurn("SOLUZIONE SBAGLIATA")
-                action = 0
-                invalidate()
-            }
-            .setNeutralButton("ANNULLA", null)
-            .show()
+        val (pos, right) = nextHidden() ?: return
+        cursor = pos
+        invalidate()
+        showPanel("SOLUZIONE: LETTERA NELLA CASELLA GIALLA", ('A'..'Z').toList(), 13, typed.isEmpty(), { letter ->
+            if (letter == right) {
+                typed.add(pos)
+                if (nextHidden() != null) askSolution() else {
+                    win()
+                    revealAll()
+                }
+            } else stopSolution("SOLUZIONE SBAGLIATA", true)
+            invalidate()
+        }, { stopSolution("TEMPO SCADUTO", false) })
+    }
+
+    private fun stopSolution(reason: String, jollyValid: Boolean) {
+        typed.clear()
+        cursor = -1
+        action = 0
+        loseTurn(reason, jollyValid)
+        invalidate()
     }
 
     private fun spin() {
@@ -483,12 +495,24 @@ private class GameView(context: Context) : View(context) {
     private var letterDialog: AlertDialog? = null
 
     private fun revealLetterDialog(vowel: Boolean) {
+        val what = if (vowel) "VOCALE (€ $VOWEL)" else if (pending == JOLLY) "CONSONANTE PER IL JOLLY" else "CONSONANTE (€ $pending)"
+        val letters = ('A'..'Z').filter { (it in "AEIOU") == vowel }
+        // le vocali si possono annullare con Indietro, le consonanti no
+        showPanel(what, letters, if (vowel) 5 else 11, vowel, { choose(it, vowel) }) {
+            pending = 0
+            loseTurn("TEMPO SCADUTO")
+            invalidate()
+        }
+    }
+
+    private fun showPanel(what: String, letters: List<Char>, columns: Int, cancelable: Boolean,
+                          pick: (Char) -> Unit, timeout: () -> Unit) {
         if (spinning || letterDialog?.isShowing == true) return
-        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun dp(v: Int) = Ui.dp(context, v)
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
-            setBackgroundColor(Color.rgb(8, 32, 110))
+            setBackgroundColor(Ui.BG)
         }
         val header = TextView(context).apply {
             textSize = 18f
@@ -496,14 +520,10 @@ private class GameView(context: Context) : View(context) {
             typeface = Typeface.DEFAULT_BOLD
         }
         panel.addView(header)
-        val what = if (vowel) "VOCALE (€ $VOWEL)" else if (pending == JOLLY) "CONSONANTE PER IL JOLLY" else "CONSONANTE (€ $pending)"
         val warning = notice().let { if (it.isEmpty()) "" else "     ⚠ $it" }
         val dialog = AlertDialog.Builder(context).setView(panel).create()
-        // le vocali si possono annullare con Indietro, le consonanti no
-        dialog.setCancelable(vowel)
+        dialog.setCancelable(cancelable)
         var first: Button? = null
-        val letters = ('A'..'Z').filter { (it in "AEIOU") == vowel }
-        val columns = if (vowel) 5 else 11
         letters.chunked(columns).forEach { group ->
             val row = LinearLayout(context)
             group.forEach { letter ->
@@ -511,13 +531,14 @@ private class GameView(context: Context) : View(context) {
                     text = letter.toString()
                     textSize = 20f
                     typeface = Typeface.DEFAULT_BOLD
-                    minHeight = 0; minimumHeight = 0; setPadding(0, 0, 0, 0)
+                    minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+                    setPadding(0, 0, 0, 0)
                     background = letterBackground()
                     setTextColor(ColorStateList(
                         arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                         intArrayOf(Color.YELLOW, Color.WHITE)
                     ))
-                    setOnClickListener { dialog.dismiss(); choose(letter, vowel) }
+                    setOnClickListener { dialog.dismiss(); pick(letter) }
                 }
                 if (first == null) first = button
                 row.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
@@ -537,12 +558,11 @@ private class GameView(context: Context) : View(context) {
             }
             override fun onFinish() {
                 dialog.dismiss()
-                pending = 0
-                loseTurn("TEMPO SCADUTO")
-                invalidate()
+                timeout()
             }
         }
         dialog.setOnDismissListener { timer.cancel() }
+        dialog.setOnCancelListener { cursor = -1; invalidate() }
         letterDialog = dialog
         dialog.show()
         dialog.window?.apply {

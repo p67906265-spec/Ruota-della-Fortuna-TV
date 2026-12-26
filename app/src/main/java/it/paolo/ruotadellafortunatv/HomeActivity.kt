@@ -44,6 +44,7 @@ class HomeActivity : Activity() {
         }
         button("Frasi e opzioni") { startActivity(Intent(this, SettingsActivity::class.java)) }
         val start = button("▶  AVVIO") { startActivity(Intent(this, MainActivity::class.java)) }
+        button("Esci") { finishAffinity() }
         setContentView(box)
         update()
         start.requestFocus()

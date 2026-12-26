@@ -9,8 +9,8 @@ android {
         applicationId = "it.paolo.ruotadellafortunatv"
         minSdk = 23
         targetSdk = 28
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
     }
     // firma fissa: gli aggiornamenti si installano sopra la versione precedente
     signingConfigs {
