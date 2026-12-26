@@ -20,5 +20,9 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".SettingsActivity"
+            android:screenOrientation="landscape"
+            android:exported="false" />
     </application>
 </manifest>
