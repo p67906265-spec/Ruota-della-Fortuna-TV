@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#08206E</color>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:colorBackgroundFloating">@color/bg</item>
+        <item name="android:colorAccent">#FFD34C</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

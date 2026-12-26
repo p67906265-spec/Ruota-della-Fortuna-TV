@@ -16,6 +16,12 @@ class Store(context: Context) {
     var spinSeconds: Int
         get() = prefs.getInt("spin", 5)
         set(v) = prefs.edit().putInt("spin", v).apply()
+    var manches: Int
+        get() = prefs.getInt("manches", 3)
+        set(v) = prefs.edit().putInt("manches", v).apply()
+    var next: Int
+        get() = prefs.getInt("next", 0)
+        set(v) = prefs.edit().putInt("next", v).apply()
     var sound: Boolean
         get() = prefs.getBoolean("sound", true)
         set(v) = prefs.edit().putBoolean("sound", v).apply()

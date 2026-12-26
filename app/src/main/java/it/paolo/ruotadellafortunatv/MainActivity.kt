@@ -49,12 +49,12 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { game.act(); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> { openSettings(); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> { game.changePlayer(1); return true }
-            KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { game.nextPhrase(); return true }
+            KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { game.changePhrase(); return true }
             KeyEvent.KEYCODE_BACK -> {
                 AlertDialog.Builder(this).setTitle("Cosa vuoi fare?")
-                    .setItems(arrayOf("Continua", "Prossima frase", "Scopri tutta la frase", "Impostazioni", "Esci", "Azzera punteggi")) { _, i ->
+                    .setItems(arrayOf("Continua", "Cambia frase", "Scopri tutta la frase", "Impostazioni", "Menu principale", "Azzera punteggi")) { _, i ->
                         when (i) {
-                            1 -> game.nextPhrase()
+                            1 -> game.changePhrase()
                             2 -> game.revealAll()
                             3 -> openSettings()
                             4 -> finish()
@@ -86,6 +86,8 @@ private class GameView(context: Context) : View(context) {
     private var lit = setOf<Char>()
     private var litUntil = 0L
     private var phraseIndex = 0
+    private var manche = 1
+    private var order = listOf<Int>() // nomi sorteggiati nei riquadri
     private var phrase = ""
     private val revealed = mutableSetOf<Char>()
     private var lastTick = 0
@@ -117,12 +119,13 @@ private class GameView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
 
     fun reload() {
-        players = (0 until store.players).map { store.name(it) }
+        if (order.size != store.players) order = (0 until store.players).shuffled()
+        players = order.map { store.name(it) }
         if (selected >= players.size) selected = 0
         val fresh = store.phrases
         if (fresh != phraseList) {
             phraseList = fresh
-            phraseIndex = 0
+            phraseIndex = store.next % fresh.size
             startPhrase()
         }
         invalidate()
@@ -146,13 +149,33 @@ private class GameView(context: Context) : View(context) {
         phrase = current.text
         money.fill(0); revealed.clear(); used.clear(); lit = emptySet(); pending = 0
                 lastResult = ""
-        message = "NUOVA FRASE  •  ${phraseIndex + 1}/${phraseList.size}"
+        store.next = phraseIndex + 1
+        selected = (manche - 1) % players.size
+        action = 0
+        message = "MANCHE $manche: INIZIA ${players[selected]}"
     }
 
-    fun nextPhrase() {
+    fun changePhrase() {
         phraseIndex = (phraseIndex + 1) % phraseList.size
         startPhrase()
         invalidate()
+    }
+
+    private fun nextManche() {
+        if (manche < store.manches) {
+            manche++
+            changePhrase()
+        } else endGame()
+    }
+
+    private fun endGame() {
+        val best = total.take(players.size).maxOrNull() ?: 0
+        val winners = players.filterIndexed { i, _ -> total[i] == best }
+        val text = if (winners.size == 1) "${winners[0]} vince con € $best e va alle manche finali!"
+            else "Parità a € $best: ${winners.joinToString(" e ")}"
+        AlertDialog.Builder(context).setTitle("FINE DELLE MANCHE").setMessage(text)
+            .setPositiveButton("MENU PRINCIPALE") { _, _ -> (context as Activity).finish() }
+            .setNegativeButton("CHIUDI", null).show()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -177,8 +200,8 @@ private class GameView(context: Context) : View(context) {
     }
 
     private fun drawBackground(c: Canvas) {
-        c.drawColor(Color.rgb(2, 8, 24))
-        p.shader = LinearGradient(0f, 0f, 1920f, 1080f, Color.rgb(9,34,82), Color.rgb(1,5,18), Shader.TileMode.CLAMP)
+        c.drawColor(Ui.BG)
+        p.shader = LinearGradient(0f, 0f, 1920f, 1080f, Ui.BG, Ui.BG, Shader.TileMode.CLAMP)
         c.drawRect(0f,0f,1920f,1080f,p); p.shader = null
         p.color = Color.argb(18,100,190,255)
         for (i in 0..22) c.drawCircle((i*173 % 1920).toFloat(), (i*97 % 1080).toFloat(), 3f, p)
@@ -192,7 +215,7 @@ private class GameView(context: Context) : View(context) {
 
     private fun drawBoard(c: Canvas) {
         val board = RectF(40f,145f,1260f,790f)
-        p.color = Color.rgb(7,28,69); c.drawRoundRect(board,28f,28f,p)
+        p.color = Color.rgb(5,22,80); c.drawRoundRect(board,28f,28f,p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = Color.rgb(255,199,54)
         c.drawRoundRect(board,28f,28f,p); p.style = Paint.Style.FILL
         txt(c,topic,650f,210f,38f,Color.rgb(255,216,105))
@@ -230,7 +253,7 @@ private class GameView(context: Context) : View(context) {
             }
         }
         if (lines == null) txt(c, "FRASE TROPPO LUNGA: MODIFICALA", 650f, 480f, 40f, Color.rgb(255, 216, 105))
-        txt(c,"FRASE ${phraseIndex+1} DI ${phraseList.size}",650f,765f,20f,Color.rgb(145,181,228),false)
+        txt(c,"MANCHE $manche DI ${store.manches}",650f,765f,20f,Color.rgb(145,181,228),false)
     }
 
     private fun drawWheel(c: Canvas) {
@@ -352,7 +375,7 @@ private class GameView(context: Context) : View(context) {
     fun act() {
         if (spinning) return
         when {
-            solved() -> nextPhrase()
+            solved() -> nextManche()
             pending != 0 -> revealLetterDialog(false)
             action == 0 -> if (finished(false)) message = "CONSONANTI FINITE" else spin()
             action == 1 -> if (finished(true)) message = "VOCALI FINITE"

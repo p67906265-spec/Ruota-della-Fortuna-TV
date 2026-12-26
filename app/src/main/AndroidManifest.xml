@@ -6,9 +6,9 @@
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
         android:label="Ruota della Fortuna TV"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/App">
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:screenOrientation="landscape"
             android:exported="true">
             <intent-filter>
@@ -20,6 +20,12 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".MainActivity"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:exported="false" />
+
         <activity
             android:name=".SettingsActivity"
             android:screenOrientation="landscape"

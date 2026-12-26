@@ -3,8 +3,6 @@ package it.paolo.ruotadellafortunatv
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -23,19 +21,13 @@ class SettingsActivity : Activity() {
             setPadding(dp(120), dp(32), dp(120), dp(32))
         }
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(5, 16, 44))
+            setBackgroundColor(Ui.BG)
             addView(box)
         })
         build(0)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun shape(fill: Int, border: Int) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(10).toFloat()
-        setStroke(dp(2), border)
-    }
 
     private fun title(text: String) = box.addView(TextView(this).apply {
         this.text = text
@@ -48,15 +40,9 @@ class SettingsActivity : Activity() {
         val index = box.childCount
         box.addView(Button(this).apply {
             this.text = text
-            textSize = 18f
-            isAllCaps = false
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            setTextColor(Color.WHITE)
+            Ui.style(this)
             setPadding(dp(20), dp(10), dp(20), dp(10))
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(30, 100, 200), Color.rgb(255, 211, 76)))
-                addState(intArrayOf(), shape(Color.rgb(14, 38, 84), Color.rgb(36, 70, 125)))
-            }
             setOnClickListener {
                 tag = index
                 action()
@@ -81,6 +67,11 @@ class SettingsActivity : Activity() {
         }
         row("Suoni:  ${if (store.sound) "SÌ" else "NO"}") { store.sound = !store.sound; refresh() }
 
+        if (intent.getBooleanExtra("names", false)) {
+            row("✔  FATTO") { finish() }
+            box.post { box.getChildAt(focus.coerceIn(1, box.childCount - 1))?.requestFocus() }
+            return
+        }
         title("✎  FRASI (${store.phrases.size})")
         row("➕  Aggiungi frase") { phraseDialog(null) }
         row(if (showPhrases) "Nascondi le frasi" else "Mostra le frasi (i giocatori non guardino!)") {
