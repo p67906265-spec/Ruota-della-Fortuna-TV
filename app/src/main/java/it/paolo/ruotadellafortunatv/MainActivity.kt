@@ -113,15 +113,27 @@ private class GameView(context: Context) : View(context) {
     private var wedgeColors = colorsFor(gameWheel)
     private var express = false
 
+    // 24 spicchi (numero pari): le due BANCAROTTA e i due PASSA stanno esattamente di fronte
     private fun shuffledWheel(): List<String> {
-        val all = listOf("200","300","150","2500","200","350","100","500","250","400","2000","200","350","100",
-            "2500","300","150","400","250","500","PASSA","PASSA","BANCAROTTA","BANCAROTTA","JOLLY")
+        val money = listOf("200","300","150","2500","200","350","100","500","250","400","2000","350","100",
+            "2500","300","150","400","250","500","JOLLY")
         val special = setOf("PASSA", "BANCAROTTA", "JOLLY")
+        val size = money.size + 4
+        val half = size / 2
         while (true) {
-            val w = all.shuffled()
-            val apart = w.indices.none { w[it] in special && w[(it + 1) % w.size] in special }
+            val b = (0 until half).random()
+            val q = (0 until half).filter { it != b }.random()
+            val rest = money.shuffled().iterator()
+            val w = List(size) { i ->
+                when (i) {
+                    b, b + half -> "BANCAROTTA"
+                    q, q + half -> "PASSA"
+                    else -> rest.next()
+                }
+            }
+            val apart = w.indices.none { w[it] in special && w[(it + 1) % size] in special }
             val i = w.indexOf("2000")
-            if (apart && "BANCAROTTA" in listOf(w[(i + 1) % w.size], w[(i + w.size - 1) % w.size])) return w
+            if (apart && "BANCAROTTA" in listOf(w[(i + 1) % size], w[(i + size - 1) % size])) return w
         }
     }
 
@@ -292,14 +304,14 @@ private val step = 360f / wedges.size
     }
 
     private fun drawWheel(c: Canvas) {
-        val cx = 1590f; val cy = 430f; val r = 265f
+        val cx = 1590f; val cy = 450f; val r = 255f
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         // ombra e bordo dorato
-        p.color = Color.argb(110,0,0,0); c.drawCircle(cx + 8, cy + 14, r + 36, p)
+        p.color = Color.argb(110,0,0,0); c.drawCircle(cx + 6, cy + 10, r + 38, p)
         p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r,
             intArrayOf(Color.rgb(255,236,150), Color.rgb(170,115,20), Color.rgb(255,215,80)), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r + 34, p); p.shader = null
-        p.color = Color.rgb(40,20,60); c.drawCircle(cx, cy, r + 8, p)
+        c.drawCircle(cx, cy, r + 36, p); p.shader = null
+        p.color = Color.rgb(40,20,60); c.drawCircle(cx, cy, r + 14, p)
 
         c.save(); c.rotate(rotation, cx, cy)
         for (i in wedges.indices) {
@@ -320,7 +332,7 @@ private val step = 360f / wedges.size
         for (i in wedges.indices) {
             val a = Math.toRadians((-90f + i * step).toDouble())
             p.color = Color.WHITE
-            c.drawCircle(cx + cos(a).toFloat() * (r - 9), cy + sin(a).toFloat() * (r - 9), 5f, p)
+            c.drawCircle(cx + cos(a).toFloat() * (r + 7), cy + sin(a).toFloat() * (r + 7), 5.5f, p)
         }
         // mozzo
         p.shader = RadialGradient(cx - 20, cy - 20, 90f, Color.rgb(255,245,190), Color.rgb(185,125,20), Shader.TileMode.CLAMP)
@@ -333,21 +345,38 @@ private val step = 360f / wedges.size
         val phase = if (spinning) (rotation / step).toInt() else 0
         for (i in 0 until 32) {
             val a = Math.toRadians(i * 11.25)
-            val x = cx + cos(a).toFloat() * (r + 22); val y = cy + sin(a).toFloat() * (r + 22)
+            val x = cx + cos(a).toFloat() * (r + 25); val y = cy + sin(a).toFloat() * (r + 25)
             val on = (i + phase) % 2 == 0
             if (on) { p.color = Color.argb(80,255,250,180); c.drawCircle(x, y, 13f, p) }
             p.color = if (on) Color.rgb(255,253,220) else Color.rgb(150,105,40)
             c.drawCircle(x, y, 7f, p)
         }
-        // freccia che scatta sui pioli
-        val top = cy - r - 44
-        c.save(); c.rotate(-flap, cx, top)
-        val pointer = Path().apply { moveTo(cx - 28, top); lineTo(cx + 28, top); lineTo(cx, top + 82); close() }
-        p.color = Color.rgb(235,40,60); c.drawPath(pointer, p)
+        drawPointer(c, cx, cy - r)
+    }
+
+    /** Barra incernierata sopra la ruota: tocca solo i pioli e scatta mentre gira */
+    private fun drawPointer(c: Canvas, cx: Float, wheelTop: Float) {
+        val pivot = wheelTop - 100f
+        val tip = wheelTop - 5f
+        c.save(); c.rotate(-flap, cx, pivot)
+        val bar = Path().apply {
+            moveTo(cx - 17, pivot); lineTo(cx + 17, pivot)
+            lineTo(cx + 6, tip - 8); lineTo(cx, tip); lineTo(cx - 6, tip - 8); close()
+        }
+        p.color = Color.rgb(235,40,60); c.drawPath(bar, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.WHITE
-        c.drawPath(pointer, p); p.style = Paint.Style.FILL
-        p.color = Color.WHITE; c.drawCircle(cx, top + 12, 8f, p)
+        c.drawPath(bar, p); p.style = Paint.Style.FILL
         c.restore()
+        // perno fisso
+        p.color = Color.rgb(255,205,58); c.drawCircle(cx, pivot, 22f, p)
+        p.color = Color.rgb(12,35,77); c.drawCircle(cx, pivot, 9f, p)
+    }
+
+    /** Inclinazione della barra: il piolo la spinge, poi torna di scatto */
+    private fun flapAngle(angle: Float): Float {
+        val d = (angle % step) / step
+        return if (d < 0.6f) 34f * d / 0.6f
+        else 34f * (1f - d) / 0.4f * cos((d - 0.6f) * 15f)
     }
 
     private fun darken(color: Int): Int = Color.rgb((Color.red(color)*0.58).toInt(),(Color.green(color)*0.58).toInt(),(Color.blue(color)*0.58).toInt())
@@ -474,9 +503,9 @@ private val step = 360f / wedges.size
                 val tick = (rotation / step).toInt()
                 if (tick != lastTick) {
                     lastTick = tick
-                    flap = 22f
                     if (store.sound) tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 20)
-                } else flap *= 0.8f
+                }
+                flap = flapAngle(rotation)
                 invalidate()
             }
             addListener(object: android.animation.AnimatorListenerAdapter() {
@@ -491,7 +520,9 @@ private val step = 360f / wedges.size
                     when (value) {
                         "PASSA" -> loseTurn(value, true)
                         "BANCAROTTA" -> {
+                            // si perde tutto: soldi della manche e totale
                             money[selected] = 0
+                            total[selected] = 0
                             loseTurn(value)
                         }
                         "EXPRESS" -> {
