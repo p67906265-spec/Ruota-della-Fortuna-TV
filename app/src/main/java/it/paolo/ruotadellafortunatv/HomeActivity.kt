@@ -12,7 +12,6 @@ import android.widget.TextView
 /** Menu iniziale */
 class HomeActivity : Activity() {
     private lateinit var store: Store
-    private lateinit var manches: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,19 +37,10 @@ class HomeActivity : Activity() {
         button("Imposta nomi") {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("names", true))
         }
-        manches = button("") {
-            store.manches = store.manches % 10 + 1
-            update()
-        }
         button("Frasi e opzioni") { startActivity(Intent(this, SettingsActivity::class.java)) }
         val start = button("▶  AVVIO") { startActivity(Intent(this, MainActivity::class.java)) }
         button("Esci") { finishAffinity() }
         setContentView(box)
-        update()
         start.requestFocus()
-    }
-
-    private fun update() {
-        manches.text = "Imposta manche:  ${store.manches}"
     }
 }

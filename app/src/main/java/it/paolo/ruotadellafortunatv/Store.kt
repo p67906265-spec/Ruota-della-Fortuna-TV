@@ -6,6 +6,7 @@ import java.text.Normalizer
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("ruota", Context.MODE_PRIVATE)
 
+
     fun name(i: Int): String = prefs.getString("name$i", null) ?: "GIOCATORE ${i + 1}"
     fun setName(i: Int, v: String) = prefs.edit()
         .putString("name$i", v.trim().uppercase().take(14).ifEmpty { "GIOCATORE ${i + 1}" }).apply()
@@ -36,6 +37,17 @@ class Store(context: Context) {
         }
         set(v) = prefs.edit()
             .putString("phrases2", v.joinToString("\u001E") { it.topic + "\u001F" + it.text }).apply()
+
+    init {
+        // una sola volta: aggiunge le frasi incluse nell'app a quelle già salvate, in ordine casuale
+        if (!prefs.getBoolean("excel1", false)) {
+            val mine = if (prefs.contains("phrases2") || prefs.contains("phrases")) phrases else emptyList()
+            val builtIn = context.assets.open("frasi.txt").bufferedReader().readLines()
+                .filter { '\t' in it }.map { Phrase(it.substringBefore('\t'), it.substringAfter('\t')) }
+            phrases = (mine + builtIn).distinctBy { it.text.replace('\n', ' ') }.shuffled()
+            prefs.edit().putBoolean("excel1", true).putInt("next", 0).apply()
+        }
+    }
 }
 
 data class Phrase(val topic: String, val text: String)

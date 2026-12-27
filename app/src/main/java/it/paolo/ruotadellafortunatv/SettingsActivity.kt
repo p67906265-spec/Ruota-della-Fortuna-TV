@@ -12,6 +12,7 @@ class SettingsActivity : Activity() {
     private lateinit var store: Store
     private lateinit var box: LinearLayout
     private var showPhrases = false
+    private var page = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +79,13 @@ class SettingsActivity : Activity() {
             showPhrases = !showPhrases
             refresh()
         }
-        store.phrases.forEachIndexed { i, phrase ->
+        val all = store.phrases
+        val pages = (all.size + 19) / 20
+        page = page.coerceIn(0, pages - 1)
+        row("Pagina ${page + 1} di $pages  —  OK: avanti") { page = (page + 1) % pages; refresh() }
+        row("Pagina precedente") { page = (page + pages - 1) % pages; refresh() }
+        all.drop(page * 20).take(20).forEachIndexed { n, phrase ->
+            val i = page * 20 + n
             val label = phrase.topic + "  —  " + if (showPhrases) phrase.text.replace("\n", " / ") else "• • • • •"
             row("${i + 1}.  $label") { editPhrase(i) }
         }

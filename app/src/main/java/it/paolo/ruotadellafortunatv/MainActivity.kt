@@ -67,6 +67,8 @@ class MainActivity : Activity() {
 }
 
 private const val VOWEL = 250
+private const val MANCHES = 7
+private const val EXPRESS_VALUE = 500
 private const val JOLLY = -1
 
 private class GameView(context: Context) : View(context) {
@@ -94,10 +96,6 @@ private class GameView(context: Context) : View(context) {
     private var flap = 0f
     private var tone: ToneGenerator? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val wedges = arrayOf(
-        "200", "300", "150", "2500", "200", "PASSA", "350", "100", "JOLLY", "500", "250", "400", "BANCAROTTA",
-        "2000", "200", "350", "100", "2500", "PASSA", "300", "150", "400", "250", "500", "BANCAROTTA"
-    )
     private val red = Color.rgb(232,30,80)
     private val pink = Color.rgb(240,90,170)
     private val blue = Color.rgb(0,150,230)
@@ -106,11 +104,43 @@ private class GameView(context: Context) : View(context) {
     private val white = Color.rgb(232,232,245)
     private val navy = Color.rgb(20,25,65)
     private val black = Color.rgb(12,12,18)
-    private val wedgeColors = intArrayOf(
-        red, Color.rgb(140,75,200), pink, navy, red, white, blue, green, Color.rgb(0,185,160), yellow, pink, blue, black,
-        Color.rgb(225,125,35), yellow, pink, red, navy, white, pink, red, green, yellow, blue, black
-    )
-    private val step = 360f / wedges.size
+    private val gameWheel = shuffledWheel()
+    // una o due manche hanno lo spicchio EXPRESS: manche -> posizione sulla ruota
+    private val expressSlots = (1..MANCHES).shuffled().take((1..2).random()).associateWith {
+        gameWheel.indices.filter { i -> gameWheel[i].all { c -> c.isDigit() } && gameWheel[i].toInt() < 2000 }.random()
+    }
+    private var wedges = gameWheel
+    private var wedgeColors = colorsFor(gameWheel)
+    private var express = false
+
+    private fun shuffledWheel(): List<String> {
+        val all = listOf("200","300","150","2500","200","350","100","500","250","400","2000","200","350","100",
+            "2500","300","150","400","250","500","PASSA","PASSA","BANCAROTTA","BANCAROTTA","JOLLY")
+        val special = setOf("PASSA", "BANCAROTTA", "JOLLY")
+        while (true) {
+            val w = all.shuffled()
+            val apart = w.indices.none { w[it] in special && w[(it + 1) % w.size] in special }
+            val i = w.indexOf("2000")
+            if (apart && "BANCAROTTA" in listOf(w[(i + 1) % w.size], w[(i + w.size - 1) % w.size])) return w
+        }
+    }
+
+    private fun colorsFor(wheel: List<String>): IntArray {
+        val palette = intArrayOf(red, pink, blue, green, yellow, Color.rgb(140,75,200))
+        var n = 0
+        return IntArray(wheel.size) { i ->
+            when (wheel[i]) {
+                "PASSA" -> white
+                "BANCAROTTA" -> black
+                "JOLLY" -> Color.rgb(0,185,160)
+                "EXPRESS" -> Color.rgb(0,95,55)
+                "2500" -> navy
+                "2000" -> Color.rgb(225,125,35)
+                else -> palette[n++ % palette.size]
+            }
+        }
+    }
+private val step = 360f / wedges.size
     private var selected = 0
     private var rotation = 0f
     private var spinning = false
@@ -148,6 +178,9 @@ private class GameView(context: Context) : View(context) {
         val current = phraseList[phraseIndex % phraseList.size]
         topic = current.topic
         phrase = current.text
+        express = false
+        wedges = gameWheel.mapIndexed { i, v -> if (expressSlots[manche] == i) "EXPRESS" else v }
+        wedgeColors = colorsFor(wedges)
         money.fill(0); typed.clear(); cursor = -1; revealed.clear(); used.clear(); lit = emptySet(); pending = 0
                 lastResult = ""
         store.next = phraseIndex + 1
@@ -163,7 +196,7 @@ private class GameView(context: Context) : View(context) {
     }
 
     private fun nextManche() {
-        if (manche < store.manches) {
+        if (manche < MANCHES) {
             manche++
             changePhrase()
         } else endGame()
@@ -255,7 +288,7 @@ private class GameView(context: Context) : View(context) {
             }
         }
         if (lines == null) txt(c, "FRASE TROPPO LUNGA: MODIFICALA", 650f, 480f, 40f, Color.rgb(255, 216, 105))
-        txt(c,"MANCHE $manche DI ${store.manches}",650f,765f,20f,Color.rgb(145,181,228),false)
+        txt(c,"MANCHE $manche DI ${MANCHES}",650f,765f,20f,Color.rgb(145,181,228),false)
     }
 
     private fun drawWheel(c: Canvas) {
@@ -278,9 +311,9 @@ private class GameView(context: Context) : View(context) {
             c.drawArc(box, start, step, true, p); p.style = Paint.Style.FILL
             // scritta lungo il raggio
             c.save(); c.rotate(start + step / 2, cx, cy)
-            val label = when (v) { "2500" -> "2.500€"; "PASSA", "JOLLY", "BANCAROTTA" -> v; else -> "$v€" }
-            val ink = when (v) { "BANCAROTTA", "JOLLY" -> Color.WHITE; "2500" -> Color.rgb(255,205,60); else -> black }
-            txt(c, label, cx + r * 0.65f, cy + 9f, if (v == "BANCAROTTA") 22f else 28f, ink)
+            val label = when (v) { "2500" -> "2.500€"; "PASSA", "JOLLY", "BANCAROTTA", "EXPRESS" -> v; else -> "$v€" }
+            val ink = when (v) { "BANCAROTTA", "JOLLY", "EXPRESS" -> Color.WHITE; "2500" -> Color.rgb(255,205,60); else -> black }
+            txt(c, label, cx + r * 0.65f, cy + 9f, if (v == "BANCAROTTA" || v == "EXPRESS") 22f else 28f, ink)
             c.restore()
         }
         // pioli
@@ -345,7 +378,8 @@ private class GameView(context: Context) : View(context) {
             txt(c, "⚠  $warning", 650f, 811f, 36f, if (on) black else Color.WHITE)
             postInvalidateDelayed(500)
         }
-        actions.forEachIndexed { i, label ->
+        actions.forEachIndexed { i, standard ->
+            val label = if (i == 0 && express) "CONSONANTE  € $EXPRESS_VALUE" else standard
             val on = i == action
             val y = 800f + i * 80f
             p.color = if (on) Color.rgb(0,150,230) else Color.rgb(20,60,150)
@@ -371,7 +405,9 @@ private class GameView(context: Context) : View(context) {
         when {
             solved() -> nextManche()
             pending != 0 -> revealLetterDialog(false)
-            action == 0 -> if (finished(false)) message = "CONSONANTI FINITE" else spin()
+            action == 0 -> if (finished(false)) message = "CONSONANTI FINITE"
+                else if (express) { pending = EXPRESS_VALUE; revealLetterDialog(false) }
+                else spin()
             action == 1 -> if (finished(true)) message = "VOCALI FINITE"
                 else if (money[selected] >= VOWEL) revealLetterDialog(true)
                 else message = "SERVONO € $VOWEL PER UNA VOCALE"
@@ -458,6 +494,11 @@ private class GameView(context: Context) : View(context) {
                             money[selected] = 0
                             loseTurn(value)
                         }
+                        "EXPRESS" -> {
+                            express = true
+                            action = 0
+                            message = "EXPRESS! LETTERE SENZA GIRARE"
+                        }
                         "JOLLY" -> {
                             pending = JOLLY
                             message = "JOLLY: INDOVINA UNA LETTERA"
@@ -487,6 +528,9 @@ private class GameView(context: Context) : View(context) {
             jolly[selected] = false
             message = "$reason: IL JOLLY TI SALVA"
         } else {
+            // in EXPRESS un errore fa perdere i soldi della manche
+            if (express) money[selected] = 0
+            express = false
             selected = (selected + 1) % players.size
             message = "$reason: TOCCA A ${players[selected]}"
         }
