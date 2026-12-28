@@ -39,8 +39,10 @@ class HomeActivity : Activity() {
         }
         button("Frasi e opzioni") { startActivity(Intent(this, SettingsActivity::class.java)) }
         val start = button("▶  AVVIO") { startActivity(Intent(this, MainActivity::class.java)) }
+        button("Cerca aggiornamenti") { Updater.check(this, true) }
         button("Esci") { finishAffinity() }
         setContentView(box)
         start.requestFocus()
+        if (savedInstanceState == null) Updater.check(this, false)
     }
 }
