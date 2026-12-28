@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 
 class SettingsActivity : Activity() {
@@ -60,9 +62,9 @@ class SettingsActivity : Activity() {
             refresh()
         }
         for (i in 0 until store.players) row("Nome giocatore ${i + 1}:  ${store.name(i)}") {
-            input("Nome giocatore ${i + 1}", store.name(i)) { store.setName(i, it); refresh() }
+            pickName(i)
         }
-        row("Durata giro:  ${store.spinSeconds} secondi") {
+        row("Durata giro:  ${store.spinSeconds * 2} secondi") {
             store.spinSeconds = if (store.spinSeconds >= 8) 3 else store.spinSeconds + 1
             refresh()
         }
@@ -149,19 +151,60 @@ class SettingsActivity : Activity() {
                     store.phrases = list
                     refresh()
                 }
-            }.show()
+            }.showOnTop()
         topic.requestFocus()
     }
 
-    private fun input(title: String, value: String, done: (String) -> Unit) {
-        val e = EditText(this).apply {
-            setText(value)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    /** Pannello dei nomi memorizzati: si sceglie dall'elenco senza riscrivere */
+    private fun pickName(i: Int) {
+        val saved = store.savedNames
+        val items = mutableListOf("➕  Nuovo nome")
+        items.addAll(saved)
+        if (saved.isNotEmpty()) items.add("🗑  Cancella un nome")
+        AlertDialog.Builder(this).setTitle("Giocatore ${i + 1}")
+            .setItems(items.toTypedArray()) { _, which ->
+                when {
+                    which == 0 -> input("Nome giocatore ${i + 1}") { store.setName(i, it); refresh() }
+                    which <= saved.size -> { store.setName(i, saved[which - 1]); refresh() }
+                    else -> deleteName()
+                }
+            }.showOnTop()
+    }
+
+    private fun deleteName() {
+        val saved = store.savedNames
+        AlertDialog.Builder(this).setTitle("Quale nome cancello?")
+            .setItems(saved.toTypedArray()) { _, which -> store.savedNames = saved - saved[which] }
+            .setNegativeButton("ANNULLA", null)
+            .showOnTop()
+    }
+
+    /** Finestra in alto, così la tastiera non la copre */
+    private fun AlertDialog.Builder.showOnTop(): AlertDialog {
+        val dialog = create()
+        dialog.window?.apply {
+            setGravity(Gravity.TOP)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
-        AlertDialog.Builder(this).setTitle(title).setView(e)
+        dialog.show()
+        return dialog
+    }
+
+    private fun input(title: String, done: (String) -> Unit) {
+        val e = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(e)
             .setNegativeButton("ANNULLA", null)
             .setPositiveButton("SALVA") { _, _ -> done(e.text.toString()) }
-            .show()
+            .showOnTop()
+        // il tasto di conferma della tastiera salva subito
+        e.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_DONE) {
+                done(e.text.toString()); dialog.dismiss(); true
+            } else false
+        }
         e.requestFocus()
     }
 }

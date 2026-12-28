@@ -8,8 +8,19 @@ class Store(context: Context) {
 
 
     fun name(i: Int): String = prefs.getString("name$i", null) ?: "GIOCATORE ${i + 1}"
-    fun setName(i: Int, v: String) = prefs.edit()
-        .putString("name$i", v.trim().uppercase().take(14).ifEmpty { "GIOCATORE ${i + 1}" }).apply()
+    fun setName(i: Int, v: String) {
+        val clean = v.trim().uppercase().take(14).ifEmpty { "GIOCATORE ${i + 1}" }
+        // anche il nome sostituito resta in elenco
+        savedNames = savedNames + name(i) + clean
+        prefs.edit().putString("name$i", clean).apply()
+    }
+
+    /** Nomi memorizzati, in ordine alfabetico (senza quelli automatici GIOCATORE n) */
+    var savedNames: List<String>
+        get() = prefs.getString("savedNames", null)?.split("\n")?.filter { it.isNotEmpty() }
+            ?: (0..2).map { name(it) }.filter { !it.startsWith("GIOCATORE ") }
+        set(v) = prefs.edit().putString("savedNames",
+            v.filter { !it.startsWith("GIOCATORE ") }.distinct().sorted().joinToString("\n")).apply()
 
     var players: Int
         get() = prefs.getInt("players", 3)

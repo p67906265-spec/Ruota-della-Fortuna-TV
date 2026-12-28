@@ -68,7 +68,9 @@ class MainActivity : Activity() {
 
 private const val VOWEL = 250
 private const val MANCHES = 7
-private const val EXPRESS_VALUE = 500
+private const val EXPRESS_VALUE = 300
+private const val EXPRESS_WEDGES = 4
+private const val MIN_PRIZE = 1000
 private const val JOLLY = -1
 
 private class GameView(context: Context) : View(context) {
@@ -93,7 +95,8 @@ private class GameView(context: Context) : View(context) {
     private var phrase = ""
     private val revealed = mutableSetOf<Char>()
     private var lastTick = 0
-    private var flap = 0f
+    private var noLetter = ' ' // lettera assente, mostrata col divieto
+    private var noUntil = 0L
     private var tone: ToneGenerator? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val red = Color.rgb(232,30,80)
@@ -105,9 +108,16 @@ private class GameView(context: Context) : View(context) {
     private val navy = Color.rgb(20,25,65)
     private val black = Color.rgb(12,12,18)
     private val gameWheel = shuffledWheel()
-    // una o due manche hanno lo spicchio EXPRESS: manche -> posizione sulla ruota
-    private val expressSlots = (1..MANCHES).shuffled().take((1..2).random()).associateWith {
-        gameWheel.indices.filter { i -> gameWheel[i].all { c -> c.isDigit() } && gameWheel[i].toInt() < 2000 }.random()
+    // in una sola manche, a caso, la ruota ha 4 spicchi EXPRESS (mai uno accanto all'altro)
+    private val expressManche = (1..MANCHES).random()
+    private val expressSlots = pickExpressSlots()
+
+    private fun pickExpressSlots(): Set<Int> {
+        val free = gameWheel.indices.filter { gameWheel[it].all { c -> c.isDigit() } && gameWheel[it].toInt() < 2000 }
+        while (true) {
+            val slots = free.shuffled().take(EXPRESS_WEDGES).toSet()
+            if (slots.none { (it + 1) % gameWheel.size in slots }) return slots
+        }
     }
     private var wedges = gameWheel
     private var wedgeColors = colorsFor(gameWheel)
@@ -191,9 +201,9 @@ private val step = 360f / wedges.size
         topic = current.topic
         phrase = current.text
         express = false
-        wedges = gameWheel.mapIndexed { i, v -> if (expressSlots[manche] == i) "EXPRESS" else v }
+        wedges = gameWheel.mapIndexed { i, v -> if (manche == expressManche && i in expressSlots) "EXPRESS" else v }
         wedgeColors = colorsFor(wedges)
-        money.fill(0); typed.clear(); cursor = -1; revealed.clear(); used.clear(); lit = emptySet(); pending = 0
+        money.fill(0); typed.clear(); cursor = -1; revealed.clear(); used.clear(); lit = emptySet(); pending = 0; noUntil = 0L
                 lastResult = ""
         store.next = phraseIndex + 1
         selected = (manche - 1) % players.size
@@ -236,7 +246,22 @@ private val step = 360f / wedges.size
         drawWheel(canvas)
         drawPlayers(canvas)
         drawFooter(canvas)
+        drawNoLetter(canvas)
         canvas.restore()
+    }
+
+    /** Lettera che non c'è: grande, dentro un segnale di divieto */
+    private fun drawNoLetter(c: Canvas) {
+        val left = noUntil - System.currentTimeMillis()
+        if (left <= 0) return
+        p.color = Color.argb(170,0,0,0); c.drawRect(-width.toFloat(), -height.toFloat(), 1920f + width, 1080f + height, p)
+        p.color = Color.WHITE; c.drawCircle(960f, 540f, 330f, p)
+        txt(c, noLetter.toString(), 960f, 690f, 420f, Color.rgb(8,29,69))
+        p.style = Paint.Style.STROKE; p.strokeWidth = 55f; p.color = Color.rgb(225,25,45)
+        c.drawCircle(960f, 540f, 330f, p)
+        c.drawLine(727f, 307f, 1193f, 773f, p)
+        p.style = Paint.Style.FILL
+        postInvalidateDelayed(left)
     }
 
     private fun txt(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = Color.WHITE, bold: Boolean = true) {
@@ -304,14 +329,14 @@ private val step = 360f / wedges.size
     }
 
     private fun drawWheel(c: Canvas) {
-        val cx = 1590f; val cy = 450f; val r = 255f
+        val cx = 1590f; val cy = 430f; val r = 265f
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         // ombra e bordo dorato
-        p.color = Color.argb(110,0,0,0); c.drawCircle(cx + 6, cy + 10, r + 38, p)
+        p.color = Color.argb(110,0,0,0); c.drawCircle(cx + 8, cy + 14, r + 36, p)
         p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r,
             intArrayOf(Color.rgb(255,236,150), Color.rgb(170,115,20), Color.rgb(255,215,80)), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r + 36, p); p.shader = null
-        p.color = Color.rgb(40,20,60); c.drawCircle(cx, cy, r + 14, p)
+        c.drawCircle(cx, cy, r + 34, p); p.shader = null
+        p.color = Color.rgb(40,20,60); c.drawCircle(cx, cy, r + 8, p)
 
         c.save(); c.rotate(rotation, cx, cy)
         for (i in wedges.indices) {
@@ -332,7 +357,7 @@ private val step = 360f / wedges.size
         for (i in wedges.indices) {
             val a = Math.toRadians((-90f + i * step).toDouble())
             p.color = Color.WHITE
-            c.drawCircle(cx + cos(a).toFloat() * (r + 7), cy + sin(a).toFloat() * (r + 7), 5.5f, p)
+            c.drawCircle(cx + cos(a).toFloat() * (r - 9), cy + sin(a).toFloat() * (r - 9), 5f, p)
         }
         // mozzo
         p.shader = RadialGradient(cx - 20, cy - 20, 90f, Color.rgb(255,245,190), Color.rgb(185,125,20), Shader.TileMode.CLAMP)
@@ -345,38 +370,19 @@ private val step = 360f / wedges.size
         val phase = if (spinning) (rotation / step).toInt() else 0
         for (i in 0 until 32) {
             val a = Math.toRadians(i * 11.25)
-            val x = cx + cos(a).toFloat() * (r + 25); val y = cy + sin(a).toFloat() * (r + 25)
+            val x = cx + cos(a).toFloat() * (r + 22); val y = cy + sin(a).toFloat() * (r + 22)
             val on = (i + phase) % 2 == 0
             if (on) { p.color = Color.argb(80,255,250,180); c.drawCircle(x, y, 13f, p) }
             p.color = if (on) Color.rgb(255,253,220) else Color.rgb(150,105,40)
             c.drawCircle(x, y, 7f, p)
         }
-        drawPointer(c, cx, cy - r)
-    }
-
-    /** Barra incernierata sopra la ruota: tocca solo i pioli e scatta mentre gira */
-    private fun drawPointer(c: Canvas, cx: Float, wheelTop: Float) {
-        val pivot = wheelTop - 100f
-        val tip = wheelTop - 5f
-        c.save(); c.rotate(-flap, cx, pivot)
-        val bar = Path().apply {
-            moveTo(cx - 17, pivot); lineTo(cx + 17, pivot)
-            lineTo(cx + 6, tip - 8); lineTo(cx, tip); lineTo(cx - 6, tip - 8); close()
-        }
-        p.color = Color.rgb(235,40,60); c.drawPath(bar, p)
+        // segnalino fermo, sopra la ruota: solo la punta arriva al bordo
+        val top = cy - r - 72
+        val pointer = Path().apply { moveTo(cx - 28, top); lineTo(cx + 28, top); lineTo(cx, cy - r + 6); close() }
+        p.color = Color.rgb(235,40,60); c.drawPath(pointer, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.WHITE
-        c.drawPath(bar, p); p.style = Paint.Style.FILL
-        c.restore()
-        // perno fisso
-        p.color = Color.rgb(255,205,58); c.drawCircle(cx, pivot, 22f, p)
-        p.color = Color.rgb(12,35,77); c.drawCircle(cx, pivot, 9f, p)
-    }
-
-    /** Inclinazione della barra: il piolo la spinge, poi torna di scatto */
-    private fun flapAngle(angle: Float): Float {
-        val d = (angle % step) / step
-        return if (d < 0.6f) 34f * d / 0.6f
-        else 34f * (1f - d) / 0.4f * cos((d - 0.6f) * 15f)
+        c.drawPath(pointer, p); p.style = Paint.Style.FILL
+        p.color = Color.WHITE; c.drawCircle(cx, top + 14, 8f, p)
     }
 
     private fun darken(color: Int): Int = Color.rgb((Color.red(color)*0.58).toInt(),(Color.green(color)*0.58).toInt(),(Color.blue(color)*0.58).toInt())
@@ -430,7 +436,7 @@ private val step = 360f / wedges.size
     }
 
     fun act() {
-        if (spinning) return
+        if (spinning || System.currentTimeMillis() < noUntil) return
         when {
             solved() -> nextManche()
             pending != 0 -> revealLetterDialog(false)
@@ -494,10 +500,10 @@ private val step = 360f / wedges.size
     private fun spin() {
         spinning=true; message="LA RUOTA STA GIRANDO..."
         val start=rotation
-        val extra=360f*(5+(1..4).random())+(0..359).random()
+        val extra=360f*(1+(0..1).random())+(0..359).random() // pochi giri: la ruota va piano
         animator?.cancel()
         animator=ValueAnimator.ofFloat(start,start+extra).apply {
-            duration=store.spinSeconds * 1000L; interpolator=DecelerateInterpolator(2.2f)
+            duration=store.spinSeconds * 2000L; interpolator=DecelerateInterpolator(1.3f)
             addUpdateListener {
                 rotation = it.animatedValue as Float
                 val tick = (rotation / step).toInt()
@@ -505,7 +511,6 @@ private val step = 360f / wedges.size
                     lastTick = tick
                     if (store.sound) tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 20)
                 }
-                flap = flapAngle(rotation)
                 invalidate()
             }
             addListener(object: android.animation.AnimatorListenerAdapter() {
@@ -513,7 +518,6 @@ private val step = 360f / wedges.size
                     rotation%=360f
                     val normalized=(360f-rotation)%360f
                     val index=(normalized/step).toInt().coerceIn(0, wedges.size - 1)
-                    flap=0f
                     val value=wedges[index]
                     lastResult="${players[selected]}  •  $value"
                     spinning=false
@@ -550,6 +554,8 @@ private val step = 360f / wedges.size
 
     /** Chi indovina la frase porta la manche nel totale */
     private fun win() {
+        // chi indovina vince almeno 1000 euro
+        money[selected] = max(money[selected], MIN_PRIZE)
         total[selected] += money[selected]
         message = "${players[selected]} VINCE € ${money[selected]}! OK: AVANTI"
     }
@@ -677,6 +683,11 @@ private val step = 360f / wedges.size
             if (solved()) win()
             postDelayed({ invalidate() }, 3100)
         } else loseTurn(if (repeated) "$letter GIÀ DETTA" else "LA $letter NON C'È", true)
+        if (count == 0) {
+            noLetter = letter
+            noUntil = System.currentTimeMillis() + 2500
+            if (store.sound) tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 600)
+        }
         pending = 0
         invalidate()
     }
