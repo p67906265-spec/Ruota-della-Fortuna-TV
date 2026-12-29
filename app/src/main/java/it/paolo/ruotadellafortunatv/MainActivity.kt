@@ -2,6 +2,7 @@ package it.paolo.ruotadellafortunatv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.os.SystemClock
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.view.WindowManager
@@ -46,7 +47,11 @@ class MainActivity : Activity() {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> { game.moveAction(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN -> { game.moveAction(1); return true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { game.act(); return true }
+            // tenendo premuto si carica la forza, al rilascio la ruota parte
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (event == null || event.repeatCount == 0) game.press()
+                return true
+            }
             KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { game.changePhrase(); return true }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 AlertDialog.Builder(this).setTitle("Cosa vuoi fare?")
@@ -64,9 +69,18 @@ class MainActivity : Activity() {
         }
         return super.onKeyDown(keyCode, event)
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            game.release()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
 }
 
 private const val VOWEL = 250
+private const val CHARGE_MS = 2500f // tempo per la forza massima
 private const val MANCHES = 7
 private const val EXPRESS_VALUE = 300
 private const val MIN_PRIZE = 1000
@@ -371,23 +385,24 @@ private val step = 360f / wedges.size
     private fun darken(color: Int): Int = Color.rgb((Color.red(color)*0.58).toInt(),(Color.green(color)*0.58).toInt(),(Color.blue(color)*0.58).toInt())
 
     private fun drawPlayers(c: Canvas) {
+        val colors = intArrayOf(Color.rgb(215,40,60), Color.rgb(20,145,75), Color.rgb(135,60,190))
         for (i in players.indices) {
             val x=65f+i*420f; val y=835f; val w=390f
-            p.color=if(i==selected) Color.rgb(255,198,54) else Color.rgb(12,39,83)
+            val turn = i == selected
+            // ogni giocatore ha il suo colore: pieno quando tocca a lui, scuro negli altri casi
+            p.color = if (turn) colors[i % colors.size] else darken(colors[i % colors.size])
             c.drawRoundRect(x,y,x+w,y+130f,18f,18f,p)
-            if(i==selected) {
-                p.color=Color.rgb(255,237,169); p.style=Paint.Style.STROKE; p.strokeWidth=3f
-                c.drawRoundRect(x,y,x+w,y+130f,18f,18f,p); p.style=Paint.Style.FILL
-            }
-            val ink = if(i==selected) Color.rgb(8,25,55) else Color.WHITE
-            txt(c,players[i] + if (jolly[i]) "  ★" else "",x+w/2,y+36f,28f,ink)
-            txt(c,"MANCHE  € ${money[i]}",x+w/2,y+79f,34f,ink)
-            txt(c,"TOTALE  € ${total[i]}",x+w/2,y+117f,26f,ink)
+            p.style=Paint.Style.STROKE; p.strokeWidth=if (turn) 9f else 3f
+            p.color=if (turn) Color.YELLOW else colors[i % colors.size]
+            c.drawRoundRect(x,y,x+w,y+130f,18f,18f,p); p.style=Paint.Style.FILL
+            txt(c,players[i] + if (jolly[i]) "  ★" else "",x+w/2,y+36f,28f)
+            txt(c,"MANCHE  € ${money[i]}",x+w/2,y+79f,34f)
+            txt(c,"TOTALE  € ${total[i]}",x+w/2,y+117f,26f)
         }
     }
 
     private fun drawFooter(c: Canvas) {
-        txt(c, message, 1590f, 775f, 24f)
+        if (chargeStart == 0L) txt(c, message, 1590f, 775f, 24f) else drawPower(c)
         val warning = notice()
         if (warning.isNotEmpty()) {
             val on = System.currentTimeMillis() / 500 % 2 == 0L
@@ -412,8 +427,42 @@ private val step = 360f / wedges.size
         txt(c, "▲ ▼ SCEGLI     OK CONFERMA     ◀ ▶ MENU", 650f, 1045f, 20f, Color.rgb(255,218,101), false)
     }
 
+    private var chargeStart = 0L // 0 = tasto OK non premuto
+
+    private fun power() = ((SystemClock.uptimeMillis() - chargeStart) / CHARGE_MS).coerceIn(0f, 1f)
+
+    fun press() {
+        if (spinning || System.currentTimeMillis() < noUntil) return
+        val spins = !solved() && pending == 0 && action == 0 && !express && !finished(false)
+        if (spins) { chargeStart = SystemClock.uptimeMillis(); invalidate() } else act()
+    }
+
+    fun release() {
+        if (chargeStart == 0L) return
+        val force = power()
+        chargeStart = 0L
+        spin(force)
+        invalidate()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) { chargeStart = 0L; invalidate() }
+    }
+
+    /** Barra della forza mentre si tiene premuto OK */
+    private fun drawPower(c: Canvas) {
+        if (chargeStart == 0L) return
+        val force = power()
+        p.color = Color.rgb(5,22,80); c.drawRoundRect(1350f, 745f, 1830f, 792f, 14f, 14f, p)
+        p.color = Color.rgb((60 + 195 * force).toInt(), (210 - 170 * force).toInt(), 60)
+        c.drawRoundRect(1356f, 751f, 1356f + 468f * force.coerceAtLeast(0.04f), 786f, 10f, 10f, p)
+        txt(c, "FORZA: RILASCIA OK", 1590f, 779f, 28f)
+        postInvalidateDelayed(30)
+    }
+
     fun moveAction(direction: Int) {
-        if (spinning) return
+        if (spinning || chargeStart != 0L) return
         action = (action + direction + actions.size) % actions.size
         invalidate()
     }
@@ -425,7 +474,7 @@ private val step = 360f / wedges.size
             pending != 0 -> revealLetterDialog(false)
             action == 0 -> if (finished(false)) message = "CONSONANTI FINITE"
                 else if (express) { pending = EXPRESS_VALUE; revealLetterDialog(false) }
-                else spin()
+                else spin(0.5f)
             action == 1 -> if (finished(true)) message = "VOCALI FINITE"
                 else if (money[selected] >= VOWEL) revealLetterDialog(true)
                 else message = "SERVONO € $VOWEL PER UNA VOCALE"
@@ -480,13 +529,14 @@ private val step = 360f / wedges.size
         invalidate()
     }
 
-    private fun spin() {
+    private fun spin(force: Float) {
         spinning=true; message="LA RUOTA STA GIRANDO..."
         val start=rotation
-        val extra=360f*(1+(0..1).random())+(0..359).random() // pochi giri: la ruota va piano
+        // più si tiene premuto, più giri fa; il punto di arresto resta casuale
+        val extra=360f*(1+(3*force).toInt())+(0..359).random()
         animator?.cancel()
         animator=ValueAnimator.ofFloat(start,start+extra).apply {
-            duration=store.spinSeconds * 2000L; interpolator=DecelerateInterpolator(1.3f)
+            duration=(store.spinSeconds * 2000L * (0.5f + 0.7f * force)).toLong(); interpolator=DecelerateInterpolator(1.3f)
             addUpdateListener {
                 rotation = it.animatedValue as Float
                 val tick = (rotation / step).toInt()
