@@ -69,7 +69,6 @@ class MainActivity : Activity() {
 private const val VOWEL = 250
 private const val MANCHES = 7
 private const val EXPRESS_VALUE = 300
-private const val EXPRESS_WEDGES = 4
 private const val MIN_PRIZE = 1000
 private const val JOLLY = -1
 
@@ -110,41 +109,25 @@ private class GameView(context: Context) : View(context) {
     private val gameWheel = shuffledWheel()
     // in una sola manche, a caso, la ruota ha 4 spicchi EXPRESS (mai uno accanto all'altro)
     private val expressManche = (1..MANCHES).random()
-    private val expressSlots = pickExpressSlots()
+    private val expressSlots = setOf(3, 9, 15, 21) // a metà tra BANCAROTTA e PASSA
 
-    private fun pickExpressSlots(): Set<Int> {
-        val free = gameWheel.indices.filter { gameWheel[it].all { c -> c.isDigit() } && gameWheel[it].toInt() < 2000 }
-        while (true) {
-            val slots = free.shuffled().take(EXPRESS_WEDGES).toSet()
-            if (slots.none { (it + 1) % gameWheel.size in slots }) return slots
-        }
-    }
     private var wedges = gameWheel
     private var wedgeColors = colorsFor(gameWheel)
     private var express = false
 
-    // 24 spicchi (numero pari): le due BANCAROTTA e i due PASSA stanno esattamente di fronte
+    // 24 spicchi in 4 quarti uguali: BANCAROTTA in alto e in basso, PASSA a destra e sinistra,
+    // EXPRESS sulle diagonali, soldi divisi in parti uguali
     private fun shuffledWheel(): List<String> {
-        val money = listOf("200","300","150","2500","200","350","100","500","250","400","2000","350","100",
-            "2500","300","150","400","250","500","JOLLY")
-        val special = setOf("PASSA", "BANCAROTTA", "JOLLY")
-        val size = money.size + 4
-        val half = size / 2
-        while (true) {
-            val b = (0 until half).random()
-            val q = (0 until half).filter { it != b }.random()
-            val rest = money.shuffled().iterator()
-            val w = List(size) { i ->
-                when (i) {
-                    b, b + half -> "BANCAROTTA"
-                    q, q + half -> "PASSA"
-                    else -> rest.next()
-                }
-            }
-            val apart = w.indices.none { w[it] in special && w[(it + 1) % size] in special }
-            val i = w.indexOf("2000")
-            if (apart && "BANCAROTTA" in listOf(w[(i + 1) % size], w[(i + size - 1) % size])) return w
+        val big = listOf("2000", "2500", "JOLLY", "2500")
+        val groups = listOf(
+            listOf("100", "500", "250", "350"),
+            listOf("150", "400", "200", "300")
+        )
+        val turn = (0..3).random() * 6
+        val quarters = (0..3).flatMap { q ->
+            listOf(if (q % 2 == 0) "BANCAROTTA" else "PASSA", big[q]) + groups[q % 2].shuffled()
         }
+        return List(quarters.size) { quarters[(it + turn) % quarters.size] }
     }
 
     private fun colorsFor(wheel: List<String>): IntArray {

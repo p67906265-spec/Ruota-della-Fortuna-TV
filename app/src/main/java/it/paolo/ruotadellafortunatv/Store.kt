@@ -70,12 +70,26 @@ fun base(c: Char): Char = Normalizer.normalize(c.toString(), Normalizer.Form.NFD
 val ROWS = intArrayOf(12, 14, 14, 12)
 
 /** Dispone la frase sul tabellone, centrata. null se non ci sta. */
+/** E' diventa È in un'unica casella (PO' e DE' tengono l'apostrofo) */
+private fun accented(text: String): String =
+    Regex("([A-Z]*)([AEIOU])['’](?![A-Z])").replace(text) { m ->
+        val (start, vowel) = m.destructured
+        val word = start + vowel
+        val letter = when {
+            word == "PO" || word == "DE" -> return@replace m.value
+            vowel == "E" && (word.endsWith("CHE") || word in listOf("NE", "SE", "PRE", "ANDRE", "GOLORITZE")) -> "É"
+            else -> mapOf("A" to "À", "E" to "È", "I" to "Ì", "O" to "Ò", "U" to "Ù").getValue(vowel)
+        }
+        start + letter
+    }
+
 fun layout(value: String): List<String>? {
+    val text = accented(value)
     for (start in intArrayOf(1, 0)) {
         val board = MutableList(4) { "" }
         var row = start
         var ok = true
-        for (part in value.lines()) {
+        for (part in text.lines()) {
             var line = ""
             for (word in part.split(' ').filter { it.isNotEmpty() }) {
                 val joined = if (line.isEmpty()) word else "$line $word"
