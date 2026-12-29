@@ -174,8 +174,13 @@ private val step = 360f / wedges.size
         val fresh = store.phrases
         if (fresh != phraseList) {
             phraseList = fresh
-            phraseIndex = store.next % fresh.size
-            startPhrase()
+            // se la frase in gioco c'è ancora, la partita continua com'è
+            val same = fresh.indexOfFirst { it.text == phrase }
+            if (same >= 0) phraseIndex = same
+            else {
+                phraseIndex = store.draw(fresh, phrase)
+                startPhrase()
+            }
         }
         invalidate()
     }
@@ -202,14 +207,14 @@ private val step = 360f / wedges.size
         wedgeColors = colorsFor(wedges)
         money.fill(0); typed.clear(); cursor = -1; revealed.clear(); used.clear(); lit = emptySet(); pending = 0; noUntil = 0L
                 lastResult = ""
-        store.next = phraseIndex + 1
+        store.markShown(current)
         selected = (manche - 1) % players.size
         action = 0
         message = "MANCHE $manche: INIZIA ${players[selected]}"
     }
 
     fun changePhrase() {
-        phraseIndex = (phraseIndex + 1) % phraseList.size
+        phraseIndex = store.draw(phraseList, phrase)
         startPhrase()
         invalidate()
     }

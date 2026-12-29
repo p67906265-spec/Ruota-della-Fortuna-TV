@@ -34,6 +34,31 @@ class Store(context: Context) {
     var next: Int
         get() = prefs.getInt("next", 0)
         set(v) = prefs.edit().putInt("next", v).apply()
+    /** Frasi già uscite: non tornano finché non sono uscite tutte le altre */
+    private var shown: Set<String>
+        get() = prefs.getStringSet("shown", null)?.toSet().orEmpty()
+        set(v) { prefs.edit().putStringSet("shown", v).apply() }
+    private val recentTopics = ArrayDeque<String>()
+
+    private fun key(p: Phrase) = p.text.replace('\n', ' ')
+
+    fun markShown(p: Phrase) {
+        shown = shown + key(p)
+        recentTopics.remove(p.topic); recentTopics.addLast(p.topic)
+        while (recentTopics.size > 5) recentTopics.removeFirst()
+    }
+
+    /** Sceglie a caso tra le frasi non ancora uscite, evitando gli ultimi argomenti */
+    fun draw(list: List<Phrase>, current: String): Int {
+        var free = list.indices.filter { key(list[it]) !in shown }
+        if (free.isEmpty()) { // uscite tutte: si ricomincia il giro
+            shown = emptySet()
+            free = list.indices.filter { list[it].text != current }.ifEmpty { list.indices.toList() }
+        }
+        val varied = free.filter { list[it].topic !in recentTopics }
+        return varied.ifEmpty { free }.random()
+    }
+
     var sound: Boolean
         get() = prefs.getBoolean("sound", true)
         set(v) = prefs.edit().putBoolean("sound", v).apply()
@@ -57,6 +82,22 @@ class Store(context: Context) {
                 .filter { '\t' in it }.map { Phrase(it.substringBefore('\t'), it.substringAfter('\t')) }
             phrases = (mine + builtIn).distinctBy { it.text.replace('\n', ' ') }.shuffled()
             prefs.edit().putBoolean("excel1", true).putInt("next", 0).apply()
+        }
+        // le frasi nuove si aggiungono anche a chi ha già il gioco installato
+        if (!prefs.getBoolean("frasi2", false)) {
+            // quelle già uscite con il vecchio sistema (in ordine) restano segnate
+            shown = shown + phrases.take(next).map { key(it) }
+            val added = context.assets.open("frasi2.txt").bufferedReader().readLines()
+                .filter { '\t' in it }.map { Phrase(it.substringBefore('\t'), it.substringAfter('\t')) }
+            phrases = (phrases + added).distinctBy { key(it) }
+            prefs.edit().putBoolean("frasi2", true).apply()
+        }
+        // sport, moda e motori
+        if (!prefs.getBoolean("frasi3", false)) {
+            val added = context.assets.open("frasi3.txt").bufferedReader().readLines()
+                .filter { '\t' in it }.map { Phrase(it.substringBefore('\t'), it.substringAfter('\t')) }
+            phrases = (phrases + added).distinctBy { key(it) }
+            prefs.edit().putBoolean("frasi3", true).apply()
         }
     }
 }
