@@ -18,12 +18,12 @@ class Store(context: Context) {
     /** Nomi memorizzati, in ordine alfabetico (senza quelli automatici GIOCATORE n) */
     var savedNames: List<String>
         get() = prefs.getString("savedNames", null)?.split("\n")?.filter { it.isNotEmpty() }
-            ?: (0..2).map { name(it) }.filter { !it.startsWith("GIOCATORE ") }
+            ?: (0..3).map { name(it) }.filter { !it.startsWith("GIOCATORE ") }
         set(v) = prefs.edit().putString("savedNames",
             v.filter { !it.startsWith("GIOCATORE ") }.distinct().sorted().joinToString("\n")).apply()
 
     var players: Int
-        get() = prefs.getInt("players", 3)
+        get() = prefs.getInt("players", 4)
         set(v) = prefs.edit().putInt("players", v).apply()
     var spinSeconds: Int
         get() = prefs.getInt("spin", 5)
@@ -75,6 +75,9 @@ class Store(context: Context) {
             .putString("phrases2", v.joinToString("\u001E") { it.topic + "\u001F" + it.text }).apply()
 
     init {
+        // con questo aggiornamento si passa a 4 giocatori (poi si può cambiare nelle impostazioni)
+        if (!prefs.getBoolean("four", false))
+            prefs.edit().putInt("players", 4).putBoolean("four", true).apply()
         // una sola volta: aggiunge le frasi incluse nell'app a quelle già salvate, in ordine casuale
         if (!prefs.getBoolean("excel1", false)) {
             val mine = if (prefs.contains("phrases2") || prefs.contains("phrases")) phrases else emptyList()
@@ -92,12 +95,13 @@ class Store(context: Context) {
             phrases = (phrases + added).distinctBy { key(it) }
             prefs.edit().putBoolean("frasi2", true).apply()
         }
-        // sport, moda e motori
-        if (!prefs.getBoolean("frasi3", false)) {
-            val added = context.assets.open("frasi3.txt").bufferedReader().readLines()
+        // pacchetti di frasi aggiunti con gli aggiornamenti, ognuno caricato una volta sola
+        for (pack in listOf("frasi3", "frasi4")) {
+            if (prefs.getBoolean(pack, false)) continue
+            val added = context.assets.open("$pack.txt").bufferedReader().readLines()
                 .filter { '\t' in it }.map { Phrase(it.substringBefore('\t'), it.substringAfter('\t')) }
             phrases = (phrases + added).distinctBy { key(it) }
-            prefs.edit().putBoolean("frasi3", true).apply()
+            prefs.edit().putBoolean(pack, true).apply()
         }
     }
 }

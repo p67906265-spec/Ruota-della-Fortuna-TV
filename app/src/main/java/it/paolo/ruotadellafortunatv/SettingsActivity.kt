@@ -58,7 +58,7 @@ class SettingsActivity : Activity() {
         box.removeAllViews()
         title("⚙  PARTITA")
         row("Numero giocatori:  ${store.players}") {
-            store.players = store.players % 3 + 1
+            store.players = store.players % 4 + 1
             refresh()
         }
         for (i in 0 until store.players) row("Nome giocatore ${i + 1}:  ${store.name(i)}") {

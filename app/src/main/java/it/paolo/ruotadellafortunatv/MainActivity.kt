@@ -91,9 +91,9 @@ private class GameView(context: Context) : View(context) {
     private var players = listOf("GIOCATORE 1")
     private var phraseList = listOf<Phrase>()
     private var topic = ""
-    private val money = IntArray(3) // manche
-    private val total = IntArray(3)
-    private val jolly = BooleanArray(3)
+    private val money = IntArray(4) // manche
+    private val total = IntArray(4)
+    private val jolly = BooleanArray(4)
     private var pending = 0
     private val typed = mutableSetOf<Int>() // caselle completate nella soluzione
     private var cursor = -1
@@ -390,9 +390,12 @@ private val step = 360f / wedges.size
     private fun darken(color: Int): Int = Color.rgb((Color.red(color)*0.58).toInt(),(Color.green(color)*0.58).toInt(),(Color.blue(color)*0.58).toInt())
 
     private fun drawPlayers(c: Canvas) {
-        val colors = intArrayOf(Color.rgb(215,40,60), Color.rgb(20,145,75), Color.rgb(135,60,190))
+        val colors = intArrayOf(Color.rgb(215,40,60), Color.rgb(20,145,75), Color.rgb(135,60,190), Color.rgb(220,115,0))
+        // con 4 giocatori i riquadri si stringono per non toccare i pulsanti
+        val four = players.size > 3
         for (i in players.indices) {
-            val x=65f+i*420f; val y=835f; val w=390f
+            val x=if (four) 40f+i*322f else 65f+i*420f
+            val y=835f; val w=if (four) 305f else 390f
             val turn = i == selected
             // ogni giocatore ha il suo colore: pieno quando tocca a lui, scuro negli altri casi
             p.color = if (turn) colors[i % colors.size] else darken(colors[i % colors.size])
